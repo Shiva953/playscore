@@ -12,7 +12,7 @@ One process (Phase 1, devnet) around the engine library:
 | Batch committer | Every 10 s, and immediately for round results and large withdrawals; posts the engine's fingerprint and exit table, waits for finality, then credits set-aside dividends and settles large withdrawals (with the operator's approval, in the same transaction) |
 | Forced requests | The watcher applies each finalized forced request in order and wakes the committer; the committer answers it with `serve_forced` inside the batch transaction when it fits (otherwise right after), paying a forced withdrawal straight to the user's wallet |
 | Chain switches | On-chain pause flags and exit mode are mirrored in atomics: withdrawals are refused up front while paused (no hold, no failed transaction); exit mode stops orders, permits, relays and batches |
-| Postgres writer | Copies every log record into Neon (`log` table), up to 500 rows per round trip; off the trading path; refills from the log file after an outage. TLS with channel binding (`pg_tls.rs`, because `tokio-postgres-rustls` 0.13's binding is broken). Off unless `DATABASE_URL` is set |
+| Log archiver | Uploads the fsynced log to object storage (Cloudflare R2) as zstd chunks plus the latest snapshots; batches and withdrawals wait for it (see Storage). Never touches Postgres |
 
 ## Instant or request
 
@@ -23,15 +23,47 @@ passed its payout, or it was used as a request, or it expired unused (+2 minutes
 1.5 s old can't make us promise an instant withdrawal the program would refuse, which would leave
 the money on hold until the permit expired.
 
-## Restart snapshots
+## Storage
 
-The background follower (a copy of the engine replaying the saved log stream, at background
-priority) writes `borsh(engine state)` to `.devnet/node/snapshot.bin` every 5,000 records or 60 s
-(temp file, fsync, rename). On restart the node loads it only if its checksum matches and its
-hash-chain head equals the log's at that sequence number, then re-applies just the log after it
-(signatures and hashes still checked); otherwise it replays the whole log. Measured on 2026-11-06
-with a 15k-record log: restart replay 435 ms → 10 ms, same state; a corrupted snapshot falls back
-to the full replay. Still to do at scale: rotating old log segments (the log file is read in full).
+Everything lives in the folder of `SCORE_WAL` (`/data/node` in production):
+
+| File | What |
+|---|---|
+| `wal/<first seq>.seg` | The log, in 64 MB segments (`SCORE_SEGMENT_MB`). Same frames and hash chain as the old single `wal.log`; concatenated in order they are byte-identical to it. A `wal.log` from before is moved in once (a copy stays as `wal.log.pre-segments`) |
+| `snapshot.bin` | Engine snapshot (`SCSNAP04`: header with seq + head, then `borsh((Sequencer, NodeMeta))`; `NodeMeta` holds the highest permit id). Written by the follower every 5,000 records, or after a minute once 500 have built up, or hourly |
+| `views.bin` | The app read model (`SCVIEW01`), so restarts don't re-index all history. Every 20,000 records, or after 10 minutes once 1,000 have built up, or every 6 hours |
+| `archive.json` | How far the archive goes |
+
+A snapshot is used only if its checksum matches and the log's record at its seq has its head hash;
+then only the log after it is re-applied (signatures and hashes checked), streamed from the
+segments. Nothing reads the whole log into memory. Production, 2026-12-05: engine restart from the
+snapshot in 1.7 s (71k records); views from `views.bin` + tail instead of an 11 s full replay.
+
+**Archive** (`archiver.rs`). Every 10 s, and at once when something waits on it, new fsynced records
+go up as `<prefix>wal/<first>-<last>.zst` (zstd, byte-identical frames, ≤ 20,000 records each), and
+the snapshots as `<prefix>snap/{engine,views}.bin.zst` once the log they cover is archived. Two
+things wait for it, so that whatever Solana references can always be rebuilt:
+
+- the batch committer, before `commit_batch` (the cut must be archived; fetched alongside its RPC reads);
+- the relayer, before sending a withdrawal (every logged hold must be archived; the upload starts
+  when the hold is logged, while the user signs).
+
+`ARCHIVE_GATE=soft` (default) waits at most `ARCHIVE_GATE_MS` (2,000) and goes on, and doesn't wait
+at all while uploads are failing; `strict` (mainnet) never goes on without the archive. Old local
+segments are removed only when archived, older than every local and archived snapshot, and the log
+folder is over `WAL_DISK_BUDGET_MB` (2,048).
+
+**Restore.** A node with no log at all pulls the latest snapshots and the log after them from the
+archive, then starts normally. A node whose log is behind the archive refuses to start (move the
+local folder away to restore). `score-node verify-archive` downloads the whole archive, replays it
+from #1 with every signature and hash checked, and prints the last seq and head hash.
+
+Config: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (or `S3_ENDPOINT` +
+`S3_REGION` for any S3), `ARCHIVE_PREFIX` (default `score/`); or `ARCHIVE_DIR` for a local folder
+(tests, the e2e). Unset: archiving is off and nothing waits.
+
+**Postgres** (Neon) holds only `users` and `rounds`, written by the oracle through its outbox
+(`services/oracle/db.ts`, `schema.sql`); score-node never connects to it.
 
 ## Engine log (`SCORE_ENGINE_LOG=1`)
 
@@ -57,20 +89,21 @@ bun run node              # build + start on http://127.0.0.1:8787
 bun run e2e:backend       # full end-to-end test on devnet (starts and kills the node itself)
 ```
 
-Config: `NEXT_PUBLIC_SOLANA_RPC_DEVNET` (or `DEVNET_RPC`) = a Helius devnet URL, optional
-`DATABASE_URL` (Neon), `SCORE_PORT`, `SCORE_WAL`; read from the environment or `.env.local` /
-`.env`. Keys and the log live in `.devnet/` (gitignored).
+Config: `NEXT_PUBLIC_SOLANA_RPC_DEVNET` (or `DEVNET_RPC`) = a Helius devnet URL, `SCORE_PORT`,
+`SCORE_WAL`, the archive settings above; read from the environment or `.env.local` / `.env`. Keys
+and the log live in `.devnet/` (gitignored).
 
 ## End-to-end test (`scripts/backend-e2e.ts`)
 
 45 users with USDC and no SOL, acting only through the API and the relayer: deposits, ICO until
 graduation, pool trades, limit orders, cancels, liquidity, a kill -9 + restart (with deposits made
 while down), a dividend round, instant and over-the-cap withdrawals, a malicious relay attempt,
-then reconciliation of the on-chain fingerprint, counters and every USDC against the engine.
-Last run (2026-11-06, laptop → Helius devnet, Neon us-east-2): 13/13 checks passed, including
-Neon holding every log record (read directly from Neon). The run prints every server event live
-(credits, payouts, batches with Explorer links, refusals), Explorer links for sample transactions,
-and the latest Neon rows; the full server log goes to `.devnet/node/last-run.log`.
+then reconciliation of the on-chain fingerprint, counters and every USDC against the engine, and
+a rebuild of the whole ledger from the archive alone (`.devnet/archive` unless R2 is configured).
+Last run (2026-11-06, laptop → Helius devnet): 13/13 checks passed (then with a Neon copy of the
+log, since replaced by the archive check). The run prints every server event live (credits,
+payouts, batches with Explorer links, refusals) and Explorer links for sample transactions; the
+full server log goes to `.devnet/node/last-run.log`.
 
 | Action | Median |
 |---|---|

@@ -224,6 +224,117 @@ fn file_wal_rejects_corruption_before_the_tail() {
     assert!(FileWal::recover(&path).is_err());
 }
 
+fn bigger_log(n: usize) -> H {
+    let mut h = H::new();
+    h.run(0, Cmd::ListPlayer { player: 1 }).unwrap();
+    let u = h.user(1);
+    h.deposit(1, u, 1_000 * USDC).unwrap();
+    for i in 0..n {
+        h.run(2 + i as i64, Cmd::BuyCurve { user: u, nonce: 1 + i as u64, player: 1, usdc_in: USDC, min_tokens: 1 }).unwrap();
+    }
+    h
+}
+
+fn read_seg(dir: &std::path::Path, from: u64) -> Vec<score_engine::wal::Record> {
+    score_engine::wal::SegReader::from(dir, from).unwrap().collect::<Result<Vec<_>, _>>().unwrap()
+}
+
+/// The segmented log rolls to new files, streams from any sequence number, and concatenating its
+/// segments gives exactly the single-file log's bytes.
+#[test]
+fn segmented_wal_rolls_streams_and_matches_the_single_file() {
+    use score_engine::wal::{encode_frames, segments, SegWal};
+    let dir = temp_path("seg").parent().unwrap().join("wal");
+    let h = bigger_log(40);
+    let mut w = SegWal::open(&dir, 600).unwrap(); // tiny segments: several rolls
+    for chunk in h.recs.chunks(3) {
+        w.append_batch(chunk).unwrap();
+    }
+    drop(w);
+    let segs = segments(&dir).unwrap();
+    assert!(segs.len() > 3, "expected several segments, got {}", segs.len());
+    // Each segment is named by its first record.
+    let mut cat = Vec::new();
+    for s in &segs {
+        let bytes = std::fs::read(&s.path).unwrap();
+        let first = score_engine::wal::decode_all(&bytes).unwrap()[0].seq;
+        assert_eq!(first, s.first);
+        cat.extend(bytes);
+    }
+    assert_eq!(cat, encode_frames(&h.recs).unwrap());
+    assert_eq!(read_seg(&dir, 0), h.recs);
+    for from in [1u64, 2, 17, 30, h.recs.len() as u64] {
+        assert_eq!(read_seg(&dir, from), h.recs[from as usize - 1..].to_vec(), "from {from}");
+    }
+    assert!(read_seg(&dir, h.recs.len() as u64 + 1).is_empty());
+    assert_eq!(Sequencer::replay(&read_seg(&dir, 0)).unwrap().head, h.s.head);
+
+    // Reopening carries on in the last segment.
+    let mut w = SegWal::open(&dir, 600).unwrap();
+    assert_eq!(w.active_first(), Some(segs.last().unwrap().first));
+    let mut more = h;
+    let u = more.user(1);
+    more.run(100, Cmd::BuyCurve { user: u, nonce: 41, player: 1, usdc_in: USDC, min_tokens: 1 }).unwrap();
+    w.append_batch(&more.recs[more.recs.len() - 1..]).unwrap();
+    assert_eq!(read_seg(&dir, 0), more.recs);
+}
+
+#[test]
+fn segmented_wal_trims_a_torn_tail_and_rejects_older_corruption() {
+    use score_engine::wal::{segments, SegWal};
+    let dir = temp_path("segtorn").parent().unwrap().join("wal");
+    let h = bigger_log(20);
+    let mut w = SegWal::open(&dir, 500).unwrap();
+    for chunk in h.recs.chunks(2) {
+        w.append_batch(chunk).unwrap();
+    }
+    drop(w);
+    let segs = segments(&dir).unwrap();
+    let last = segs.last().unwrap();
+    let bytes = std::fs::read(&last.path).unwrap();
+    std::fs::write(&last.path, &bytes[..bytes.len() - 5]).unwrap();
+    // A reader stops cleanly at the torn tail (it may just be mid-write).
+    let n = read_seg(&dir, 0).len();
+    assert_eq!(n, h.recs.len() - 1);
+    // Opening trims it, and the next append lands on a clean boundary.
+    let mut w = SegWal::open(&dir, 500).unwrap();
+    w.append_batch(&h.recs[h.recs.len() - 1..]).unwrap();
+    drop(w);
+    assert_eq!(read_seg(&dir, 0), h.recs);
+    // Corruption in an older segment is an error, never a silent stop.
+    let mut first = std::fs::read(&segs[0].path).unwrap();
+    first[12] ^= 0xff;
+    std::fs::write(&segs[0].path, &first).unwrap();
+    assert!(score_engine::wal::SegReader::from(&dir, 0).unwrap().any(|r| r.is_err()));
+}
+
+#[test]
+fn single_file_log_migrates_into_the_first_segment() {
+    use score_engine::wal::{migrate_single_file, segments, SegWal};
+    let path = temp_path("migrate");
+    let dir = path.parent().unwrap().join("wal");
+    let h = bigger_log(10);
+    let (mut w, _) = FileWal::recover(&path).unwrap();
+    w.append_batch(&h.recs).unwrap();
+    drop(w);
+    let before = std::fs::read(&path).unwrap();
+    assert!(migrate_single_file(&path, &dir).unwrap());
+    assert!(!path.exists());
+    assert!(path.with_file_name("log.wal.pre-segments").exists());
+    let segs = segments(&dir).unwrap();
+    assert_eq!(segs.len(), 1);
+    assert_eq!(segs[0].first, 1);
+    assert_eq!(std::fs::read(&segs[0].path).unwrap(), before);
+    assert!(!migrate_single_file(&path, &dir).unwrap()); // once only
+    // And the log keeps going from there.
+    let mut w = SegWal::open(&dir, 64 << 20).unwrap();
+    let mut more = h;
+    let u = more.user(1);
+    more.run(100, Cmd::BuyCurve { user: u, nonce: 11, player: 1, usdc_in: USDC, min_tokens: 1 }).unwrap();
+    w.append_batch(&more.recs[more.recs.len() - 1..]).unwrap();
+    assert_eq!(read_seg(&dir, 0), more.recs);
+}
+
 /// A restart snapshot (`borsh(Sequencer)`) restores the exact state, and the restored copy carries
 /// on identically: same state root, same hash chain, same results.
 #[test]

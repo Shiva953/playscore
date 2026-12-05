@@ -67,7 +67,7 @@ flowchart LR
     ENG["Engine"]
     LOG[("Log on disk")]
     PS["Permit signer<br/>permit goes back to the app"]
-    DB[("Postgres<br/>history · charts")]
+    ARC[("Archive (R2)<br/>log chunks · snapshots")]
     BC["Batch committer"]
     WT["Watchtower"]:::planned
     REL["Relayer<br/>pays users' Solana fees"]
@@ -80,7 +80,7 @@ flowchart LR
   CW -->|"deposit seen<br/>payout seen"| SEQ
   SEQ --> ENG --> LOG
   ENG -->|"amount on hold"| PS
-  LOG --> DB
+  LOG --> ARC
   LOG --> BC
   LOG -.-> WT
   BC -->|"batch every 10–30 s"| SOL
@@ -98,7 +98,7 @@ flowchart LR
 - dividends;
 - admin changes.
 
-The engine's memory, Postgres, the charts and the fingerprint are all rebuilt from the log. If they disagree with it, the log wins.
+The engine's memory, the charts and the fingerprint are all rebuilt from the log. If they disagree with it, the log wins. The log is kept on the engine machine's disk and copied off-site (R2) before anything Solana references depends on it.
 
 ### 2.3 The pieces
 
@@ -114,7 +114,8 @@ The engine's memory, Postgres, the charts and the fingerprint are all rebuilt fr
 | **Relayer** | Pays the Solana fee on users' deposit and withdrawal transactions; refuses anything else | Server | Built, tested on devnet |
 | **Chain watcher** | Reads the program's events at finalized, catches up from history after gaps | Server | Built, tested on devnet (incl. restart catch-up) |
 | **Batch committer** | Every 10–30 s, and straight away when a large withdrawal or a round result is waiting: works out the fingerprint and posts it to the program | Server (a second copy of the engine replaying the log) | Built, tested on devnet |
-| **Postgres (Neon)** | Trade history, candles, portfolio. Not on the trading path, so it can't slow trades down | Neon | Built; waiting for the Neon database to test |
+| **Log archive** | zstd chunks of the log plus the latest snapshots. Batches and withdrawals wait until what they reference is archived; a new machine restores from it | Cloudflare R2 | Built |
+| **Postgres (Neon)** | Users (Privy login, verified wallet, sign-in gate) and settled rounds only. Written by the oracle in rare bursts; not on any request path | Neon | Built |
 | **Oracle** | Match calendar, scores, and the dividend amount per player each round | Server | Plan step 4 |
 | **Watchtower** | An independent copy that replays the public log, checks every number, and can pause | Separate machine | Later |
 | **score program** | Holds the USDC, enforces the rules for money in and out, checks each batch | Solana | Built, 22 tests, deployed on devnet |
@@ -148,7 +149,7 @@ flowchart LR
   APPLY -->|"4. Save to disk"| LOG[("Log")]
   LOG -->|"5. Reply"| OUT["Done, or the reason it failed<br/>back to the app"]
   LOG --> F1["Batch committer"]
-  LOG --> F2["Postgres writer"]
+  LOG --> F2["Archiver"]
   LOG --> F3["Live updates"]
 ```
 
@@ -915,7 +916,8 @@ On mainnet, the upgrade key must sit behind the multisig and a time delay, becau
 | Part | Now | Later |
 |---|---|---|
 | Engine, sequencer, log, services | Railway | AWS: a dedicated machine, plus a standby copy that saves every action too |
-| Database | Neon Postgres | Same |
+| Log archive | Cloudflare R2 | S3 |
+| Database (users, rounds) | Neon Postgres | Same |
 | Program | Ready for devnet | Mainnet, with upgrades through the multisig |
 | App | Vercel | Same |
 
@@ -938,7 +940,7 @@ On mainnet, the upgrade key must sit behind the multisig and a time delay, becau
 | Status | What |
 |---|---|
 | **Built and tested** | The engine (45 tests, plus a 3,000-run random trading test), the program (22 tests on a local Solana simulator, deployed on devnet), the backend server (`score-node`: API, permit signer, relayer, chain watcher, batch committer, tested end to end on devnet, 12/12 checks), and the TypeScript client generated from the program |
-| **Next** | Test the Postgres writer on Neon; switch the app from mock data to the real API (no visible change) |
+| **Next** | Latency: cached nonces, reuse the shown quote, push instead of polling |
 | **Plan step 4** | The oracle: calendar, match data, scoring, round results |
 | **Later** | Watchtower, standby copy, Phase 2 proofs |
 

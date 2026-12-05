@@ -60,7 +60,8 @@ struct Serve {
     amount: u64,
 }
 
-pub fn spawn(core: Core, rpc: Rpc, addrs: Addrs, operator: Arc<Keypair>, trigger: Arc<Notify>, exit: Arc<AtomicBool>, status: Arc<Mutex<BatchStatus>>) {
+#[allow(clippy::too_many_arguments)]
+pub fn spawn(core: Core, rpc: Rpc, addrs: Addrs, operator: Arc<Keypair>, trigger: Arc<Notify>, exit: Arc<AtomicBool>, status: Arc<Mutex<BatchStatus>>, archive: crate::archiver::Archive) {
     tokio::spawn(async move {
         let mut last_cut = 0u64;
         let mut last_commit = Instant::now() - Duration::from_secs(3600);
@@ -97,8 +98,14 @@ pub fn spawn(core: Core, rpc: Rpc, addrs: Addrs, operator: Arc<Keypair>, trigger
                 continue;
             }
             let t0 = Instant::now();
-            // Settle and answer in the batch transaction; if that fails, the batch goes alone.
-            let first = settle_candidate(&rpc, &addrs, &snap.requested).await;
+            // Settle and answer in the batch transaction; if that fails, the batch goes alone. The
+            // log up to the cut must be in the archive first (fetched meanwhile), so every
+            // fingerprint on Solana can be rebuilt.
+            let (first, archived) = tokio::join!(settle_candidate(&rpc, &addrs, &snap.requested), archive.wait(snap.cut));
+            if !archived {
+                status.lock().await.last_error = Some(format!("waiting for the archive to reach #{}", snap.cut));
+                continue;
+            }
             let mut extras = false;
             let mut res = commit(&rpc, &addrs, &operator, &snap, idle, first, true, &mut extras).await;
             let mut res_settled = res.is_ok();

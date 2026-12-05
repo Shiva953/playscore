@@ -2,25 +2,31 @@
 //! log stream. Writes restart snapshots, checks every record's hash against the engine's, and with
 //! `SCORE_ENGINE_LOG=1` prints one plain-language line per command. Never touches the trading path.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use score_engine::fixed::px_from_sqrt;
 use score_engine::math::price_micro;
-use score_engine::wal::{FileWal, Record, Sequencer};
+use score_engine::wal::{Record, Sequencer};
 use score_engine::{Cmd, Engine, Outcome, PlayerId, Side, UserId};
 use tokio::sync::broadcast;
 
-const SNAPSHOT_EVERY: u64 = 5_000;
+use crate::core::Paths;
+use crate::snapshot::NodeMeta;
 
-pub fn spawn(wal_path: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>, log: bool) {
+/// Every 5,000 records, or after a minute once 500 have built up, or hourly if anything changed:
+/// a restart re-applies at most a few thousand records (milliseconds), without rewriting the
+/// whole state for every handful of commands.
+const SNAPSHOT_EVERY: u64 = 5_000;
+const SNAPSHOT_MIN_NEW: u64 = 500;
+
+pub fn spawn(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>, log: bool) {
     std::thread::Builder::new()
         .name("follower".into())
         .spawn(move || {
             lowest_priority();
-            let snap = crate::snapshot::path_for(&wal_path);
-            let (mut rep, from) = rebuild_from(&wal_path);
+            let snap = paths.engine_snap();
+            let (mut rep, mut meta, from) = rebuild_from(&paths);
             // Don't rewrite the snapshot we just started from.
             let (mut snapped, mut snapped_at) = (from.unwrap_or(0), Instant::now());
             let mut healthy = true;
@@ -29,9 +35,10 @@ pub fn spawn(wal_path: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>, log: b
             }
             loop {
                 // Snapshot from this copy (only while it matches the engine exactly).
-                if healthy && rep.seq > snapped && (rep.seq - snapped >= SNAPSHOT_EVERY || snapped_at.elapsed().as_secs() >= 60) {
+                let (new, age) = (rep.seq.saturating_sub(snapped), snapped_at.elapsed().as_secs());
+                if healthy && new > 0 && (new >= SNAPSHOT_EVERY || (new >= SNAPSHOT_MIN_NEW && age >= 60) || age >= 3600) {
                     let t = Instant::now();
-                    match crate::snapshot::save(&snap, &rep) {
+                    match crate::snapshot::save_engine(&snap, &rep, &meta) {
                         Ok(()) => eprintln!("snapshot: engine state at #{} saved in {} ms (restarts re-apply only what comes after)", rep.seq, t.elapsed().as_millis()),
                         Err(e) => eprintln!("snapshot: failed: {e}"),
                     }
@@ -43,7 +50,7 @@ pub fn spawn(wal_path: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>, log: b
                             continue;
                         }
                         if r.seq != rep.seq + 1 {
-                            rep = rebuild(&wal_path);
+                            (rep, meta, _) = rebuild_from(&paths);
                             continue;
                         }
                         let before = if log { Some(Before::of(&rep.engine, &r.cmd)) } else { None };
@@ -51,6 +58,7 @@ pub fn spawn(wal_path: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>, log: b
                         match rep.submit(r.ts, r.cmd.clone(), r.sig) {
                             Ok((out, mine)) => {
                                 let us = t.elapsed().as_micros();
+                                meta.see(&r);
                                 if mine.hash != r.hash {
                                     healthy = false;
                                     eprintln!("follower: #{} !! REPLAY DIFFERS FROM THE ENGINE (snapshots stopped)", r.seq);
@@ -66,8 +74,8 @@ pub fn spawn(wal_path: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>, log: b
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(n)) => {
-                        eprintln!("follower: skipped {n} records to keep up; resyncing from the log file");
-                        rep = rebuild(&wal_path);
+                        eprintln!("follower: skipped {n} records to keep up; catching up from the log file");
+                        (rep, meta, _) = rebuild_from(&paths);
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
                 }
@@ -76,18 +84,20 @@ pub fn spawn(wal_path: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>, log: b
         .expect("engine log thread");
 }
 
-fn rebuild(path: &std::path::Path) -> Sequencer {
-    rebuild_from(path).0
-}
-
-fn rebuild_from(path: &std::path::Path) -> (Sequencer, Option<u64>) {
-    let recs = FileWal::read_all(path).unwrap_or_default();
-    match crate::snapshot::restore(&crate::snapshot::path_for(path), &recs) {
-        Ok(r) => (r.seq, r.from.filter(|f| *f == recs.len() as u64)),
-        Err(_) => (Sequencer::default(), None),
+/// The latest snapshot plus the log after it. The third value is the snapshot's seq when nothing
+/// had to be re-applied (so it needn't be written again).
+fn rebuild_from(paths: &Paths) -> (Sequencer, NodeMeta, Option<u64>) {
+    match crate::snapshot::restore(&paths.log, &paths.engine_snap()) {
+        Ok(r) => {
+            let current = r.from.filter(|f| *f == r.seq.seq);
+            (r.seq, r.meta, current)
+        }
+        Err(e) => {
+            eprintln!("follower: !! can't rebuild from the log: {e:#}");
+            (Sequencer::default(), NodeMeta::default(), None)
+        }
     }
 }
-
 
 fn usd(micro: u64) -> String {
     let v = micro as f64 / 1e6;

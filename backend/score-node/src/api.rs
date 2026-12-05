@@ -28,7 +28,6 @@ use crate::chain::{Rpc, FINALIZED};
 use crate::committer::{hex, BatchStatus};
 use crate::core::Core;
 use crate::program::Addrs;
-use crate::projector::DbStatus;
 use crate::watcher::WatchStatus;
 use crate::{program, relayer};
 
@@ -97,7 +96,7 @@ pub struct App {
     pub chain: Arc<Mutex<ChainCache>>,
     pub watch: Arc<Mutex<WatchStatus>>,
     pub batches: Arc<Mutex<BatchStatus>>,
-    pub db: Arc<Mutex<DbStatus>>,
+    pub archive: crate::archiver::Archive,
     pub relay: Arc<Mutex<RelayStatus>>,
     pub views: crate::views::Shared,
     /// When each user last had the relayer fund a recipient's token account (wallet sends).
@@ -202,7 +201,7 @@ async fn status(State(a): S) -> Json<Value> {
         "programPaused": a.paused.load(Ordering::Relaxed),
         "watcher": *a.watch.lock().await,
         "batches": *a.batches.lock().await,
-        "db": *a.db.lock().await,
+        "archive": a.archive.status(),
         "relay": *a.relay.lock().await,
         "chain": *a.chain.lock().await,
     }))
@@ -338,6 +337,7 @@ async fn withdraw(State(a): S, Json(body): Json<Signed>) -> Response {
     };
     match a.core.submit(cmd, Some(sig)).await {
         Ok((seq, _)) => {
+            a.archive.note_lock(seq); // upload the hold while the user signs
             let msg = program::voucher_message(&Pubkey::new_from_array(user), amount, id, expiry);
             let vsig = a.voucher.sign(&msg).to_bytes();
             let mode = if instant { "instant" } else { "request" };
@@ -384,6 +384,11 @@ async fn relay(State(a): S, Json(r): Json<Relay>) -> Response {
     };
     if blocked {
         return err(StatusCode::SERVICE_UNAVAILABLE, "paused on-chain; try again later");
+    }
+    // A withdrawal goes out only once its hold is in the archive, so the ledger can always be
+    // rebuilt to show where that money went.
+    if matches!(kind, relayer::Kind::Withdraw | relayer::Kind::WithdrawTo { .. } | relayer::Kind::Request) && !a.archive.wait_locks().await {
+        return err(StatusCode::SERVICE_UNAVAILABLE, "withdrawals are waiting for the ledger backup; try again in a moment");
     }
     // Each new recipient account costs the relayer ~0.002 SOL of rent: a few per user per day.
     if let Some((user, true)) = match kind {

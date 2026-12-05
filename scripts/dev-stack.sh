@@ -61,16 +61,18 @@ ok "ports 8899/9900/8787/8788 clear"
 
 say "2/7 starting solana-test-validator"
 rm -rf test-ledger
-# The engine keeps its own state in .devnet/node (wal.log + snapshot.bin) and remembers which deposit
+# The engine keeps its own state in .devnet/node (wal/ + snapshots) and remembers which deposit
 # cut the chain is on. Wiping the ledger without wiping that leaves the committer retrying forever —
 # "deposit cut N not on the chain's ring (chain at 0)" — so nothing settles and no trades land.
 # Reset both together or not at all.
-if [ -f .devnet/node/wal.log ] || [ -f .devnet/node/snapshot.bin ]; then
+if [ -e .devnet/node/wal ] || [ -f .devnet/node/wal.log ] || [ -f .devnet/node/snapshot.bin ]; then
   mkdir -p /tmp/score-state-backup
   stamp=$(date +%s)
-  for f in wal.log snapshot.bin; do
-    if [ -f ".devnet/node/$f" ]; then mv ".devnet/node/$f" "/tmp/score-state-backup/$f.$stamp"; fi
+  for f in wal wal.log wal.log.pre-segments snapshot.bin views.bin archive.json; do
+    if [ -e ".devnet/node/$f" ]; then mv ".devnet/node/$f" "/tmp/score-state-backup/$f.$stamp"; fi
   done
+  # The local archive belongs to the old chain too.
+  if [ -e .devnet/archive ]; then mv .devnet/archive "/tmp/score-state-backup/archive.$stamp"; fi
   ok "engine state moved to /tmp/score-state-backup (matches the fresh chain)"
 fi
 nohup solana-test-validator --quiet --reset >/tmp/validator.log 2>&1 &

@@ -1,0 +1,2 @@
+# Not part of the backend image; keeps `railway up` uploads small.
+launch-video/

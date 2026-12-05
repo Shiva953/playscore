@@ -7,8 +7,10 @@ for k in operator relayer voucher faucet; do
   [ -n "$v" ] && printf '%s' "$v" > /app/.devnet/$k.json
 done
 [ -n "$ADMIN_TOKEN" ] && printf '%s' "$ADMIN_TOKEN" > /app/.devnet/admin-token
-# One-time carry-over of the laptop's state (only if the volume is empty).
-[ ! -f /data/node/wal.log ] && [ -f /app/seed/wal.log ] && cp /app/seed/wal.log /app/seed/snapshot.bin /data/node/ 2>/dev/null || true
+# One-time carry-over of the laptop's state (only if the volume has never had a log; after the
+# first start the log lives in /data/node/wal/ and wal.log is gone). Never with an archive
+# configured: an empty disk then restores the real ledger from the archive instead.
+[ -z "$R2_BUCKET" ] && [ -z "$ARCHIVE_DIR" ] && [ ! -e /data/node/wal ] && [ ! -f /data/node/wal.log ] && [ ! -f /data/node/wal.log.pre-segments ] && [ -f /app/seed/wal.log ] && cp /app/seed/wal.log /app/seed/snapshot.bin /data/node/ 2>/dev/null || true
 [ ! -f /data/oracle/state.json ] && [ -f /app/seed/state.json ] && cp /app/seed/state.json /data/oracle/ || true
 cd /app
 if [ "$START" = "oracle" ]; then

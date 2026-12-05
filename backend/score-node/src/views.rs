@@ -3,21 +3,26 @@
 //! basis, activity, value history, kickoff snapshots after their round settles). Every app read
 //! and every quote runs here, never on the engine thread, so the trading path is untouched.
 //!
-//! Startup replays the whole log into this copy (indexes need the full history). Quotes run the
-//! real command on `Engine::sandbox`, a throwaway copy of one market, so they are exact.
+//! The indexes need the full history, so the whole read model is snapshotted (`views.bin`: every
+//! 20,000 records, or after 10 minutes once 1,000 have built up, or every 6 hours if anything changed): startup loads it and re-applies only the log after it. Without a
+//! usable snapshot it replays the whole log once. Quotes run the real command on `Engine::sandbox`,
+//! a throwaway copy of one market, so they are exact.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::path::PathBuf;
+use std::io::Read;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use score_engine::fixed::{px_from_sqrt, usdc_at_px};
 use score_engine::math::{price_micro, THRESHOLD};
 use score_engine::pool::fee_owed;
-use score_engine::wal::{FileWal, Record};
+use borsh::{BorshDeserialize, BorshSerialize};
+use score_engine::wal::{Hash, Record, SegReader};
 use score_engine::{Cmd, Engine, LockKind, MarketState, Outcome, PlayerId, Side, UserId};
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
+
+use crate::core::Paths;
 
 const TRADES_PER_MARKET: usize = 300;
 const TAPE: usize = 300;
@@ -26,10 +31,15 @@ const POINTS_PER_MARKET: usize = 30_000; // one-minute buckets: ~3 weeks
 const VALUE_POINTS: usize = 6_000;
 const SAMPLE_EVERY: Duration = Duration::from_secs(60);
 const DAY: i64 = 86_400;
+const SNAPSHOT_EVERY: u64 = 20_000;
+/// Time-based snapshots wait for enough new records to be worth rewriting the whole file.
+const SNAPSHOT_AFTER: Duration = Duration::from_secs(600);
+const SNAPSHOT_MIN_NEW: u64 = 1_000;
+const SNAPSHOT_IDLE: Duration = Duration::from_secs(6 * 3600);
 
 pub type Shared = Arc<RwLock<Views>>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, BorshSerialize, BorshDeserialize)]
 pub struct Trade {
     pub seq: u64,
     pub ts: i64,
@@ -42,14 +52,14 @@ pub struct Trade {
     pub fee: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, BorshSerialize, BorshDeserialize)]
 pub struct Pt {
     pub t: i64,
     pub px: u64,
     pub vol: u64,
 }
 
-#[derive(Default)]
+#[derive(Default, BorshSerialize, BorshDeserialize)]
 pub struct MarketIdx {
     pub listed_ts: i64,
     pub bonded_ts: Option<i64>,
@@ -59,7 +69,7 @@ pub struct MarketIdx {
     pub volume: u64,
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, BorshSerialize, BorshDeserialize)]
 pub struct Cost {
     /// Tokens the cost basis covers.
     pub tokens: u64,
@@ -78,7 +88,7 @@ pub struct Act {
     pub detail: String,
 }
 
-#[derive(Default)]
+#[derive(Default, BorshSerialize, BorshDeserialize)]
 pub struct UserIdx {
     pub cost: BTreeMap<PlayerId, Cost>,
     pub realized: BTreeMap<PlayerId, i128>,
@@ -96,14 +106,14 @@ pub struct UserIdx {
     pub last_seq: u64,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, BorshSerialize, BorshDeserialize)]
 pub struct SnapView {
     pub px: u64,
     pub circulating: u64,
     pub holders: BTreeMap<UserId, u64>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, BorshSerialize, BorshDeserialize)]
 pub struct RoundRes {
     pub ts: i64,
     pub payouts: Vec<(PlayerId, u64)>,
@@ -111,9 +121,29 @@ pub struct RoundRes {
     pub credited: bool,
 }
 
+/// Activity kinds, so a snapshot can restore `Act::kind` as a `&'static str`.
+const ACT_KINDS: [&str; 6] = ["buy", "deposit", "dividend", "order", "sell", "withdraw"];
+
+impl BorshSerialize for Act {
+    fn serialize<W: std::io::Write>(&self, w: &mut W) -> std::io::Result<()> {
+        (self.seq, self.ts, self.kind, self.player, self.usdc, self.tokens, &self.detail).serialize(w)
+    }
+}
+
+impl BorshDeserialize for Act {
+    fn deserialize_reader<R: Read>(r: &mut R) -> std::io::Result<Self> {
+        type Row = (u64, i64, String, Option<PlayerId>, i64, i64, String);
+        let (seq, ts, kind, player, usdc, tokens, detail): Row = BorshDeserialize::deserialize_reader(r)?;
+        let kind = ACT_KINDS.iter().find(|k| **k == kind).copied().unwrap_or("other");
+        Ok(Act { seq, ts, kind, player, usdc, tokens, detail })
+    }
+}
+
 pub struct Views {
     pub engine: Engine,
     pub seq: u64,
+    /// Hash of the last applied record, so a snapshot can be checked against the log.
+    pub head: Hash,
     pub last_ts: i64,
     pub markets: BTreeMap<PlayerId, MarketIdx>,
     pub tape: VecDeque<Trade>,
@@ -184,6 +214,7 @@ impl Views {
         Views {
             engine: Engine::new(),
             seq: 0,
+            head: [0; 32],
             last_ts: 0,
             markets: BTreeMap::new(),
             tape: VecDeque::new(),
@@ -331,6 +362,7 @@ impl Views {
             }
         };
         self.seq = r.seq;
+        self.head = r.hash;
         self.last_ts = r.ts;
         let (seq, ts) = (r.seq, r.ts);
         let mut touched: BTreeSet<UserId> = BTreeSet::new();
@@ -609,6 +641,24 @@ impl Views {
         }
     }
 
+    /// Everything but the live event channel, for `views.bin`.
+    pub fn encode(&self) -> std::io::Result<Vec<u8>> {
+        let mut out = Vec::with_capacity(8 << 20);
+        (&self.engine, self.seq, &self.head, self.last_ts, &self.markets, &self.tape).serialize(&mut out)?;
+        (&self.users, &self.snaps, &self.results, self.paid_out, self.fees).serialize(&mut out)?;
+        Ok(out)
+    }
+
+    pub fn decode(body: &[u8], events: broadcast::Sender<Value>) -> std::io::Result<Views> {
+        let r = &mut &body[..];
+        let (engine, seq, head, last_ts, markets, tape) = BorshDeserialize::deserialize_reader(r)?;
+        let (users, snaps, results, paid_out, fees) = BorshDeserialize::deserialize_reader(r)?;
+        if !r.is_empty() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "trailing bytes"));
+        }
+        Ok(Views { engine, seq, head, last_ts, markets, tape, users, snaps, results, paid_out, fees, ready: false, events })
+    }
+
     fn sample_all(&mut self, ts: i64) {
         let users: Vec<UserId> = self.users.iter().filter(|(_, ui)| ui.deposits > 0).map(|(u, _)| *u).collect();
         for u in users {
@@ -641,28 +691,40 @@ fn tok(base: u64) -> String {
     }
 }
 
-/// Start the read model: replay the whole log, then follow the stream. Returns the shared views
-/// and the channel of app events.
-pub fn spawn(wal: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>) -> (Shared, broadcast::Sender<Value>) {
+/// Start the read model: load `views.bin` and re-apply the log after it (or replay the whole log),
+/// then follow the stream. Returns the shared views and the channel of app events.
+pub fn spawn(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>) -> (Shared, broadcast::Sender<Value>) {
     let (events, _) = broadcast::channel(8_192);
     let views: Shared = Arc::new(RwLock::new(Views::new(events.clone())));
     let v = views.clone();
+    let ev = events.clone();
     std::thread::Builder::new()
         .name("views".into())
         .spawn(move || {
             let t0 = Instant::now();
-            let recs = FileWal::read_all(&wal).unwrap_or_default();
+            let loaded = load_snapshot(&paths, ev);
+            let from = loaded.as_ref().map(|l| l.seq);
+            let mut snapped = from.unwrap_or(0);
             {
                 let mut w = v.write().unwrap();
-                for r in &recs {
-                    w.apply(r);
+                if let Some(l) = loaded {
+                    *w = l;
                 }
+                let n = catch_up(&mut w, &paths);
                 let ts = w.last_ts;
                 w.sample_all(ts);
                 w.ready = true;
-                eprintln!("views: {} records indexed in {} ms", recs.len(), t0.elapsed().as_millis());
+                let how = match from {
+                    Some(f) => format!("snapshot at #{f} + {n} records"),
+                    None => format!("{n} records (no snapshot)"),
+                };
+                eprintln!("views: ready at #{} from {how} in {} ms", w.seq, t0.elapsed().as_millis());
             }
-            drop(recs);
+            let seq = v.read().unwrap().seq;
+            if seq > 0 && (from.is_none() || seq - snapped >= SNAPSHOT_EVERY) {
+                snapped = save_snapshot(&v, &paths).unwrap_or(snapped);
+            }
+            let mut snapped_at = Instant::now();
             // Forward the broadcast into a channel with a timeout, so value samples run on a timer.
             let (tx, frx) = std::sync::mpsc::sync_channel::<Option<Arc<Record>>>(16_384);
             std::thread::Builder::new()
@@ -685,33 +747,29 @@ pub fn spawn(wal: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>) -> (Shared,
             loop {
                 match frx.recv_timeout(Duration::from_millis(500)) {
                     Ok(Some(r)) => {
-                        let mut w = v.write().unwrap();
-                        if r.seq <= w.seq {
-                            continue;
-                        }
-                        if r.seq != w.seq + 1 {
-                            // Missed records: catch up from the log file.
-                            let from = w.seq;
-                            for x in FileWal::read_all(&wal).unwrap_or_default().iter().filter(|x| x.seq > from) {
-                                w.apply(x);
+                        let gap = {
+                            let mut w = v.write().unwrap();
+                            if r.seq <= w.seq {
+                                continue;
                             }
-                            continue;
-                        }
-                        w.apply(&r);
-                        // Drain whatever else is waiting under the same lock.
-                        while let Ok(Some(r)) = frx.try_recv() {
                             if r.seq == w.seq + 1 {
                                 w.apply(&r);
+                                // Drain whatever else is waiting under the same lock.
+                                while let Ok(Some(r)) = frx.try_recv() {
+                                    if r.seq == w.seq + 1 {
+                                        w.apply(&r);
+                                    }
+                                }
+                                false
+                            } else {
+                                true
                             }
+                        };
+                        if gap {
+                            refill(&v, &paths);
                         }
                     }
-                    Ok(None) => {
-                        let mut w = v.write().unwrap();
-                        let from = w.seq;
-                        for x in FileWal::read_all(&wal).unwrap_or_default().iter().filter(|x| x.seq > from) {
-                            w.apply(x);
-                        }
-                    }
+                    Ok(None) => refill(&v, &paths),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                     Err(_) => return,
                 }
@@ -721,10 +779,95 @@ pub fn spawn(wal: PathBuf, mut rx: broadcast::Receiver<Arc<Record>>) -> (Shared,
                     w.sample_all(now);
                     last_sample = Instant::now();
                 }
+                let seq = v.read().unwrap().seq;
+                let (new, age) = (seq.saturating_sub(snapped), snapped_at.elapsed());
+                if new >= SNAPSHOT_EVERY || (new >= SNAPSHOT_MIN_NEW && age >= SNAPSHOT_AFTER) || (new > 0 && age >= SNAPSHOT_IDLE) {
+                    snapped = save_snapshot(&v, &paths).unwrap_or(snapped);
+                    snapped_at = Instant::now();
+                }
             }
         })
         .expect("views thread");
     (views, events)
+}
+
+/// Apply the log after the views' last record, streamed from disk. Returns how many were applied.
+fn catch_up(w: &mut Views, paths: &Paths) -> usize {
+    let mut n = 0;
+    let reader = match SegReader::from(&paths.log, w.seq + 1) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("views: !! can't read the log: {e}");
+            return 0;
+        }
+    };
+    for r in reader {
+        match r {
+            Ok(r) if r.seq == w.seq + 1 => {
+                w.apply(&r);
+                n += 1;
+            }
+            Ok(r) => {
+                eprintln!("views: !! the log on disk jumps from #{} to #{} (restore views.bin from the archive)", w.seq, r.seq);
+                break;
+            }
+            Err(e) => {
+                eprintln!("views: !! log read failed at #{}: {e}", w.seq + 1);
+                break;
+            }
+        }
+    }
+    n
+}
+
+/// Missed records from the stream: read just those from disk without holding the lock, then apply.
+fn refill(v: &Shared, paths: &Paths) {
+    let from = v.read().unwrap().seq;
+    let recs: Vec<Record> = match SegReader::from(&paths.log, from + 1) {
+        Ok(r) => r.map_while(Result::ok).collect(),
+        Err(_) => return,
+    };
+    let mut w = v.write().unwrap();
+    for x in &recs {
+        if x.seq == w.seq + 1 {
+            w.apply(x);
+        }
+    }
+}
+
+fn load_snapshot(paths: &Paths, events: broadcast::Sender<Value>) -> Option<Views> {
+    let (seq, head, body) = crate::snapshot::load(&paths.views_snap(), crate::snapshot::VIEWS)?;
+    if !crate::snapshot::linked(&paths.log, seq, &head) {
+        eprintln!("views: snapshot at #{seq} doesn't match the log (ignored)");
+        return None;
+    }
+    match Views::decode(&body, events) {
+        Ok(v) if v.seq == seq && v.head == head => Some(v),
+        _ => {
+            eprintln!("views: snapshot at #{seq} unreadable (ignored)");
+            None
+        }
+    }
+}
+
+/// Write `views.bin`. Encoding holds only a read lock (API reads continue); the file is written
+/// after it is released.
+fn save_snapshot(v: &Shared, paths: &Paths) -> Option<u64> {
+    let t = Instant::now();
+    let (seq, head, body) = {
+        let r = v.read().unwrap();
+        (r.seq, r.head, r.encode())
+    };
+    match body.and_then(|b| crate::snapshot::save(&paths.views_snap(), crate::snapshot::VIEWS, seq, &head, &b).map(|_| b.len())) {
+        Ok(n) => {
+            eprintln!("views: snapshot at #{seq} saved ({:.1} MB in {} ms)", n as f64 / 1e6, t.elapsed().as_millis());
+            Some(seq)
+        }
+        Err(e) => {
+            eprintln!("views: snapshot failed: {e}");
+            None
+        }
+    }
 }
 
 // ------------------------------------------------------------------ JSON for the API

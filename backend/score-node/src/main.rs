@@ -1,17 +1,19 @@
-//! score-node: engine + log, API, permit signer, relayer, chain watcher, batch committer and
-//! Postgres writer in one process. Config: `NEXT_PUBLIC_SOLANA_RPC_DEVNET` or `DEVNET_RPC`, optional
-//! `DATABASE_URL`, `SCORE_PORT`, `SCORE_WAL` (env or `.env.local`); keys from `.devnet/`.
+//! score-node: engine + log, API, permit signer, relayer, chain watcher, batch committer and log
+//! archiver in one process. Config: `NEXT_PUBLIC_SOLANA_RPC_DEVNET` or `DEVNET_RPC`, `SCORE_PORT`,
+//! `SCORE_WAL` (its folder holds the log and snapshots), archive settings (see `archiver.rs`); env
+//! or `.env.local`; keys from `.devnet/`. `score-node verify-archive` checks the archived log.
 
 mod api;
+mod archiver;
 mod chain;
 mod committer;
 mod core;
 mod engine_log;
-mod pg_tls;
 mod program;
-mod projector;
 mod relayer;
 mod snapshot;
+#[cfg(test)]
+mod storage_tests;
 mod views;
 mod watcher;
 
@@ -47,6 +49,9 @@ fn load_env() {
 #[tokio::main]
 async fn main() -> Result<()> {
     load_env();
+    if std::env::args().nth(1).as_deref() == Some("verify-archive") {
+        return archiver::verify_archive().await;
+    }
     let url = std::env::var("DEVNET_RPC").or_else(|_| std::env::var("NEXT_PUBLIC_SOLANA_RPC_DEVNET")).context("set NEXT_PUBLIC_SOLANA_RPC_DEVNET (Helius devnet URL) in .env.local")?;
     let rpc = Rpc::new(&url);
     let operator = Arc::new(load_keypair(".devnet/operator.json")?);
@@ -63,8 +68,12 @@ async fn main() -> Result<()> {
     let addrs = program::Addrs::from_config(&cfg);
 
     let wal = PathBuf::from(std::env::var("SCORE_WAL").unwrap_or_else(|_| ".devnet/node/wal.log".into()));
+    let paths = core::Paths::from_wal(&wal);
+    let archive = archiver::Archive::from_env()?;
+    archiver::restore_if_empty(&archive, &paths, &wal).await.context("restoring from the archive")?;
     let t0 = std::time::Instant::now();
-    let (core, rec) = core::Core::start(&wal)?;
+    let (core, rec) = core::Core::start(&paths, &wal)?;
+    archiver::check_not_behind(&archive, rec.records as u64).await?;
     let how = match rec.snapshot {
         Some(s) => format!(" (from the snapshot at #{s}, then re-applied {} with signatures checked)", rec.replayed),
         None => " (whole log, signatures checked)".into(),
@@ -75,15 +84,14 @@ async fn main() -> Result<()> {
     let chain_cache = Arc::new(Mutex::new(ChainCache { voucher_max_ttl: cfg.limits.voucher_max_ttl, cap_min: cfg.limits.exposure_cap_min, cap_bps: cfg.limits.exposure_cap_bps, ..Default::default() }));
     let watch = Arc::new(Mutex::new(watcher::WatchStatus::default()));
     let batches = Arc::new(Mutex::new(committer::BatchStatus::default()));
-    let db = Arc::new(Mutex::new(projector::DbStatus::default()));
     let exit = Arc::new(AtomicBool::new(false));
     let paused = Arc::new(AtomicU8::new(0));
 
     watcher::spawn(core.clone(), rpc.clone(), addrs, trigger.clone(), exit.clone(), watch.clone());
-    committer::spawn(core.clone(), rpc.clone(), addrs, operator.clone(), trigger.clone(), exit.clone(), batches.clone());
-    engine_log::spawn(wal.clone(), core.records.subscribe(), std::env::var("SCORE_ENGINE_LOG").is_ok_and(|v| v == "1"));
-    let (views, view_events) = views::spawn(wal.clone(), core.records.subscribe());
-    projector::spawn(std::env::var("DATABASE_URL").ok().filter(|s| !s.is_empty()), wal.clone(), core.records.subscribe(), db.clone());
+    committer::spawn(core.clone(), rpc.clone(), addrs, operator.clone(), trigger.clone(), exit.clone(), batches.clone(), archive.clone());
+    engine_log::spawn(paths.clone(), core.records.subscribe(), std::env::var("SCORE_ENGINE_LOG").is_ok_and(|v| v == "1"));
+    let (views, view_events) = views::spawn(paths.clone(), core.records.subscribe());
+    archiver::spawn(archive.clone(), core.clone(), paths.clone());
 
     // Finalized chain view for withdrawals. Instant permits stay counted until the view's payout
     // counter has passed their payout, or they can no longer be used.
@@ -180,7 +188,7 @@ async fn main() -> Result<()> {
         chain: chain_cache,
         watch,
         batches,
-        db,
+        archive,
         relay: Arc::new(Mutex::new(Default::default())),
         views,
         view_events,

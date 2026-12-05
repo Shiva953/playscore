@@ -86,6 +86,9 @@ const check = (name: string, ok: boolean, detail = "") => {
   if (!ok) fetch(`${NODE}/v1/status`).then((r) => r.json()).then((s) => console.log(red(`      node status: ${JSON.stringify({ batches: s.batches, watcher: s.watcher, relay: s.relay })}`))).catch(() => {});
 };
 
+// The node archives its log to a local folder here (R2 in production), and the run ends by
+// restoring from that archive.
+const NODE_ENV = { ...process.env, SCORE_ENGINE_LOG: process.env.SCORE_ENGINE_LOG ?? "1", ...(process.env.R2_BUCKET || process.env.ARCHIVE_DIR ? {} : { ARCHIVE_DIR: ".devnet/archive" }) };
 let node: ReturnType<typeof Bun.spawn> | null = null;
 let nodeLog = "";
 let fullLog = "";
@@ -93,7 +96,7 @@ const proof: Record<string, string> = {};
 const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
 async function startNode(): Promise<string> {
   nodeLog = "";
-  node = Bun.spawn(["./backend/target/release/score-node"], { stderr: "pipe", stdout: "pipe", env: { ...process.env, SCORE_ENGINE_LOG: process.env.SCORE_ENGINE_LOG ?? "1" } });
+  node = Bun.spawn(["./backend/target/release/score-node"], { stderr: "pipe", stdout: "pipe", env: NODE_ENV });
   (async () => {
     const r = (node!.stderr as ReadableStream<Uint8Array>).getReader();
     const d = new TextDecoder();
@@ -508,7 +511,7 @@ section("Relayer safety", "it refuses a transaction that would spend its own SOL
   check("relayer refuses a transaction that touches its own account", refused);
 }
 
-section("Final reconciliation", "the chain, the engine and Neon must agree to the last unit");
+section("Final reconciliation", "the chain, the engine and the archive must agree to the last unit");
 // Wait until a batch covers everything but its own "finalized" note, then compare.
 let status: any, eng: any, st: any;
 for (let i = 0; i < 60; i++) {
@@ -527,24 +530,18 @@ check("vault and treasury accounts = the engine's figures", (await bal(INFO.vaul
 check("no relayed transaction failed", status.relay.failed === 0, `${status.relay.landed} landed, ${status.relay.rejected} refused`);
 check("watcher applied every deposit and payout", !/deposit|payout/.test(status.watcher.last_error ?? ""), status.watcher.last_error ?? "");
 if (status.watcher.last_error) info(`watcher's last transient error: ${status.watcher.last_error}`);
-let pgRows: any[] = [];
-if (status.db.enabled) {
-  let count = -1, max = -1;
-  for (let i = 0; i < 30; i++) {
-    try {
-      const db = new Bun.SQL(process.env.DATABASE_URL!);
-      const [r] = await db`select count(*)::bigint as n, coalesce(max(seq), 0)::bigint as m from log`;
-      [count, max] = [Number(r.n), Number(r.m)];
-      pgRows = await db`select seq, kind, signer, to_timestamp(ts) as at from log order by seq desc limit 6`;
-      await db.close();
-    } catch (e: any) {
-      info(`reading Neon: ${e.message}`);
-    }
-    if (count >= eng.applied) break;
-    await sleep(1000);
+if (status.archive.enabled) {
+  // The archive catches up within ~10 s; then rebuild the whole ledger from it alone.
+  for (let i = 0; i < 30 && (await api("/v1/status")).archive.archived_seq < eng.applied; i++) await sleep(1000);
+  const v = Bun.spawnSync(["./backend/target/release/score-node", "verify-archive"], { env: NODE_ENV, stderr: "pipe" });
+  let got: any = {};
+  try {
+    got = JSON.parse(v.stdout.toString());
+  } catch {
+    info(`verify-archive: ${v.stderr.toString().trim().split("\n").pop()}`);
   }
-  check("Postgres (Neon) holds every log record, read directly from Neon", count === max && count >= eng.applied, `${count} rows, max seq ${max}, engine at ${eng.applied}`);
-} else console.log(`   ${yellow("–")}  ${dim("Postgres skipped (DATABASE_URL not set)")}`);
+  check("the archive alone rebuilds the engine: same head hash, every signature checked", got.seq >= eng.applied && (got.seq > eng.applied || got.head === eng.head), `${got.chunks} chunks, #${got.seq}, ${(got.bytes / 1e6).toFixed(1)} MB, ${got.ms} ms`);
+} else console.log(`   ${yellow("–")}  ${dim("archive check skipped (archiving off)")}`);
 
 const q = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))];
 console.log(`\n${bold("Timings")}  ${dim("measured from the user's side, devnet")}`);
@@ -568,10 +565,6 @@ proofLine("the program", `https://explorer.solana.com/address/${INFO.program}?cl
 proofLine("custody (all users' USDC)", `https://explorer.solana.com/address/${INFO.custody}?cluster=devnet`);
 for (const [k, v] of Object.entries(proof)) proofLine(k, v);
 if (status.batches.last_signature) proofLine(`latest batch (fingerprint ${status.batches.last_state_root.slice(0, 12)}…)`, explorer(status.batches.last_signature));
-if (pgRows.length) {
-  console.log(`\n${bold("Latest rows in Neon")}  ${dim("table log, read directly from the database")}`);
-  for (const r of pgRows) console.log(`   ${gray("#" + r.seq)}  ${String(r.kind).padEnd(18)} ${r.signer ? String(r.signer).slice(0, 8) + "…" : dim("(system)".padEnd(9))}  ${dim(new Date(r.at).toISOString())}`);
-}
 writeFileSync(".devnet/node/last-run.log", fullLog);
 info("full server log: .devnet/node/last-run.log");
 const failed = checks.filter((c) => !c[1]);

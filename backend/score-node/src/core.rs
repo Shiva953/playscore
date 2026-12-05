@@ -3,13 +3,14 @@
 //! one fsync (group commit) and only then acknowledged, so nothing is ever confirmed to a user
 //! before it is on disk. Reads run after that write, so they never see unsaved state.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 
 use anyhow::Result;
 use score_engine::auth::Sig;
-use score_engine::wal::{FileWal, Record, Sequencer};
+use score_engine::wal::{migrate_single_file, Record, SegWal, Sequencer};
 use score_engine::{Cmd, Error, Outcome};
 use tokio::sync::{broadcast, oneshot};
 
@@ -26,6 +27,35 @@ pub struct Core {
     tx: mpsc::Sender<Req>,
     /// Every logged record, after it is on disk.
     pub records: broadcast::Sender<Arc<Record>>,
+    /// The highest sequence number on disk (fsynced). Nothing above it may leave this machine.
+    pub durable: Arc<AtomicU64>,
+}
+
+/// Where the node keeps its files: `<data>/wal/*.seg`, `<data>/snapshot.bin`, `<data>/views.bin`.
+#[derive(Clone, Debug)]
+pub struct Paths {
+    pub data: PathBuf,
+    pub log: PathBuf,
+}
+
+impl Paths {
+    /// From `SCORE_WAL` (the old single-file log's path, e.g. `/data/node/wal.log`): its folder
+    /// holds everything, and the log itself moves to `wal/` next to it.
+    pub fn from_wal(wal: &Path) -> Paths {
+        let data = wal.parent().filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+        Paths { log: data.join("wal"), data }
+    }
+    pub fn engine_snap(&self) -> PathBuf {
+        crate::snapshot::engine_path(&self.data)
+    }
+    pub fn views_snap(&self) -> PathBuf {
+        crate::snapshot::views_path(&self.data)
+    }
+}
+
+/// Segment size: a new log file starts after this many bytes.
+pub fn segment_bytes() -> u64 {
+    std::env::var("SCORE_SEGMENT_MB").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(64) << 20
 }
 
 pub struct Recovered {
@@ -40,22 +70,24 @@ pub struct Recovered {
 const MAX_GROUP: usize = 512;
 
 impl Core {
-    /// Recover the log (truncating a torn tail), replay it with every signature and hash checked,
-    /// and start the engine thread.
-    pub fn start(wal_path: &Path) -> Result<(Core, Recovered)> {
-        if let Some(dir) = wal_path.parent() {
-            std::fs::create_dir_all(dir)?;
+    /// Move an old single-file log into segments (once), open the log (trimming a torn tail),
+    /// restore from the snapshot plus the log after it with every signature and hash checked, and
+    /// start the engine thread.
+    pub fn start(paths: &Paths, old_wal: &Path) -> Result<(Core, Recovered)> {
+        std::fs::create_dir_all(&paths.data)?;
+        if migrate_single_file(old_wal, &paths.log)? {
+            eprintln!("log: moved {} into {}/ (kept a copy as *.pre-segments)", old_wal.display(), paths.log.display());
         }
-        let (mut wal, recs) = FileWal::recover(wal_path)?;
-        let restored = crate::snapshot::restore(&crate::snapshot::path_for(wal_path), &recs)?;
+        let mut wal = SegWal::open(&paths.log, segment_bytes())?;
+        let restored = crate::snapshot::restore(&paths.log, &paths.engine_snap())?;
         let seq = restored.seq;
-        let max_voucher_id = recs.iter().filter_map(|r| if let Cmd::LockWithdraw { id, .. } = r.cmd { Some(id) } else { None }).max().unwrap_or(0);
-        let rec = Recovered { records: recs.len(), head: seq.head, max_voucher_id, snapshot: restored.from, replayed: restored.replayed };
+        let rec = Recovered { records: seq.seq as usize, head: seq.head, max_voucher_id: restored.meta.max_voucher_id, snapshot: restored.from, replayed: restored.replayed };
         let (tx, rx) = mpsc::channel::<Req>();
         let (records, _) = broadcast::channel(16_384);
-        let out = records.clone();
-        std::thread::Builder::new().name("engine".into()).spawn(move || run(seq, &mut wal, rx, out))?;
-        Ok((Core { tx, records }, rec))
+        let durable = Arc::new(AtomicU64::new(seq.seq));
+        let (out, d) = (records.clone(), durable.clone());
+        std::thread::Builder::new().name("engine".into()).spawn(move || run(seq, &mut wal, rx, out, d))?;
+        Ok((Core { tx, records, durable }, rec))
     }
 
     pub async fn submit(&self, cmd: Cmd, sig: Option<Sig>) -> Result<(u64, Outcome), Error> {
@@ -79,7 +111,7 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-fn run(mut seq: Sequencer, wal: &mut FileWal, rx: mpsc::Receiver<Req>, out: broadcast::Sender<Arc<Record>>) {
+fn run(mut seq: Sequencer, wal: &mut SegWal, rx: mpsc::Receiver<Req>, out: broadcast::Sender<Arc<Record>>, durable: Arc<AtomicU64>) {
     while let Ok(first) = rx.recv() {
         let mut group = vec![first];
         while group.len() < MAX_GROUP {
@@ -112,6 +144,7 @@ fn run(mut seq: Sequencer, wal: &mut FileWal, rx: mpsc::Receiver<Req>, out: broa
             // Can't continue without the log: panic = abort stops the process, and a restart
             // recovers everything that was acknowledged.
             wal.append_batch(&recs).expect("log write failed");
+            durable.store(seq.seq, Ordering::Release);
         }
         for (reply, r) in acks {
             let _ = reply.send(Ok(r));
