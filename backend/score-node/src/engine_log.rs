@@ -31,7 +31,7 @@ pub fn spawn(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>, log: bool) 
             let (mut snapped, mut snapped_at) = (from.unwrap_or(0), Instant::now());
             let mut healthy = true;
             if log {
-                eprintln!("engine │ log view on: replaying from #{} (a separate copy of the engine; the trading path is untouched)", rep.seq + 1);
+                println!("engine │ log view on: replaying from #{} (a separate copy of the engine; the trading path is untouched)", rep.seq + 1);
             }
             loop {
                 // Snapshot from this copy (only while it matches the engine exactly).
@@ -39,7 +39,7 @@ pub fn spawn(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>, log: bool) 
                 if healthy && new > 0 && (new >= SNAPSHOT_EVERY || (new >= SNAPSHOT_MIN_NEW && age >= 60) || age >= 3600) {
                     let t = Instant::now();
                     match crate::snapshot::save_engine(&snap, &rep, &meta) {
-                        Ok(()) => eprintln!("snapshot: engine state at #{} saved in {} ms (restarts re-apply only what comes after)", rep.seq, t.elapsed().as_millis()),
+                        Ok(()) => println!("snapshot: engine state at #{} saved in {} ms (restarts re-apply only what comes after)", rep.seq, t.elapsed().as_millis()),
                         Err(e) => eprintln!("snapshot: failed: {e}"),
                     }
                     (snapped, snapped_at) = (rep.seq, Instant::now());
@@ -64,7 +64,7 @@ pub fn spawn(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>, log: bool) 
                                     eprintln!("follower: #{} !! REPLAY DIFFERS FROM THE ENGINE (snapshots stopped)", r.seq);
                                 }
                                 if let Some(b) = &before {
-                                    eprintln!("engine │ #{} {} · {us} µs", r.seq, describe(b, &rep.engine, &r.cmd, &out, r.ts));
+                                    println!("engine │ #{} {} · {us} µs", r.seq, describe(b, &rep.engine, &r.cmd, &out, r.ts));
                                 }
                             }
                             Err(e) => {

@@ -61,7 +61,9 @@ const ADMIN = readFileSync(".devnet/admin-token", "utf8").trim();
 const node = new NodeApi(NODE_URL);
 const store = new Store(process.env.ORACLE_STATE || ".devnet/oracle/state.json");
 const S = store.state;
-const log = (...a: unknown[]) => console.error("oracle:", ...a);
+// Routine lines go to stdout; failures to stderr (Railway shows stderr in red).
+const log = (...a: unknown[]) => console.log("oracle:", ...a);
+const warn = (...a: unknown[]) => console.error("oracle:", ...a);
 
 // ------------------------------------------------------------------ engine view
 
@@ -121,7 +123,7 @@ async function listDue(): Promise<void> {
         await node.admin(ADMIN, { ListPlayer: { player: S.ids[id]! } });
       } catch (e: any) {
         if (e.code !== "PlayerExists") {
-          log(`list ${id}: ${e.message}`);
+          warn(`list ${id}: ${e.message}`);
           continue;
         }
       }
@@ -447,7 +449,7 @@ async function tick(): Promise<void> {
     }
   } catch (e: any) {
     const msg = `tick: ${e.message ?? e}`;
-    if (msg !== lastErr.msg || Date.now() - lastErr.at > 30_000) log(msg);
+    if (msg !== lastErr.msg || Date.now() - lastErr.at > 30_000) warn(msg);
     lastErr = { msg, at: Date.now() };
   } finally {
     busy = false;
@@ -624,7 +626,7 @@ async function faucet(req: Request): Promise<Response> {
       rec.times.pop();
       store.touch();
     }
-    log(`faucet: ${e.message}`);
+    warn(`faucet: ${e.message}`);
     return json({ error: "The faucet couldn't send right now. Try again in a minute." }, 502);
   }
 }
@@ -734,7 +736,7 @@ for (;;) {
     await refreshEngine();
     break;
   } catch (e: any) {
-    log(`waiting for score-node at ${NODE_URL}: ${e.message}`);
+    warn(`waiting for score-node at ${NODE_URL}: ${e.message}`);
     await new Promise((r) => setTimeout(r, 1_000));
   }
 }

@@ -76,7 +76,7 @@ impl Core {
     pub fn start(paths: &Paths, old_wal: &Path) -> Result<(Core, Recovered)> {
         std::fs::create_dir_all(&paths.data)?;
         if migrate_single_file(old_wal, &paths.log)? {
-            eprintln!("log: moved {} into {}/ (kept a copy as *.pre-segments)", old_wal.display(), paths.log.display());
+            println!("log: moved {} into {}/ (kept a copy as *.pre-segments)", old_wal.display(), paths.log.display());
         }
         let mut wal = SegWal::open(&paths.log, segment_bytes())?;
         let restored = crate::snapshot::restore(&paths.log, &paths.engine_snap())?;

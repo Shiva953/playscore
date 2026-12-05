@@ -443,7 +443,7 @@ async fn relay(State(a): S, Json(r): Json<Relay>) -> Response {
         return err(StatusCode::BAD_GATEWAY, e);
     }
     a.relay.lock().await.accepted += 1;
-    eprintln!("relayer: co-signed and sent {sig}");
+    println!("relayer: co-signed and sent {sig}");
     let (rpc, stats, events) = (a.rpc.clone(), a.relay.clone(), a.view_events.clone());
     tokio::spawn(async move {
         let limit = rpc.block_height().await.unwrap_or(0) + 160;

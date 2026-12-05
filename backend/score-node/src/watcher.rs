@@ -152,7 +152,7 @@ async fn ingest(core: Core, rpc: Rpc, addrs: Addrs, mut rx: mpsc::UnboundedRecei
             match catch_up(&rpc, &core, &addrs, &mut p).await {
                 Ok(n) => {
                     if n > 0 {
-                        eprintln!("watcher: caught up from history ({n} transactions read)");
+                        println!("watcher: caught up from history ({n} transactions read)");
                     }
                     let mut s = status.lock().await;
                     s.backfills += 1;
@@ -223,7 +223,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
     while let Some((user, amount)) = p.deposits.remove(&(dep + 1)) {
         match core.submit(Cmd::Deposit { user: user.to_bytes(), amount, seq: dep + 1 }, None).await {
             Ok((seq, _)) => {
-                eprintln!("watcher: deposit {} finalized → credited {} USDC to {} (log #{seq})", dep + 1, amount as f64 / 1e6, short(&user.to_string()));
+                println!("watcher: deposit {} finalized → credited {} USDC to {} (log #{seq})", dep + 1, amount as f64 / 1e6, short(&user.to_string()));
                 dep += 1;
                 status.lock().await.deposits_applied += 1;
             }
@@ -242,7 +242,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
                     Outcome::Locked { amount, .. } => format!("{} USDC on hold", amount as f64 / 1e6),
                     _ => "nothing to hold".into(),
                 };
-                eprintln!("watcher: forced request {} finalized from {} (kind {kind}) → {what} (log #{seq}); answering it on-chain now", frc + 1, short(&user.to_string()));
+                println!("watcher: forced request {} finalized from {} (kind {kind}) → {what} (log #{seq}); answering it on-chain now", frc + 1, short(&user.to_string()));
                 frc += 1;
                 forced_any = true;
                 status.lock().await.forced_applied += 1;
@@ -264,7 +264,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
         };
         match core.submit(cmd, None).await {
             Ok((seq, _)) => {
-                eprintln!("watcher: payout {} finalized → {} {} USDC (log #{seq})", pay + 1, if kind == program::PAYOUT_VOUCHER_KIND { format!("withdrawal #{id} paid,") } else { "treasury withdrawal,".into() }, amount as f64 / 1e6);
+                println!("watcher: payout {} finalized → {} {} USDC (log #{seq})", pay + 1, if kind == program::PAYOUT_VOUCHER_KIND { format!("withdrawal #{id} paid,") } else { "treasury withdrawal,".into() }, amount as f64 / 1e6);
                 pay += 1;
                 status.lock().await.payouts_applied += 1;
             }
@@ -279,7 +279,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
             // Wake the committer only now that the engine holds the request: a batch posted
             // before this point wouldn't make the request payable.
             Ok(_) => {
-                eprintln!("watcher: large withdrawal #{id} recorded on-chain → batch now");
+                println!("watcher: large withdrawal #{id} recorded on-chain → batch now");
                 trigger.notify_one()
             }
             Err(Error::UnknownLock) => {}
@@ -289,7 +289,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
     let mut later = Vec::new();
     for index in std::mem::take(&mut p.unpaid) {
         match core.submit(Cmd::ForcedUnpaid { index }, None).await {
-            Ok(_) => eprintln!("watcher: forced request {index} answered without payment (finalized) → its hold is back in the user's balance"),
+            Ok(_) => println!("watcher: forced request {index} answered without payment (finalized) → its hold is back in the user's balance"),
             Err(Error::UnknownLock) => {} // nothing was held
             Err(Error::BadSequence) => later.push(index), // its request isn't applied yet
             Err(e) => status.lock().await.last_error = Some(format!("forced unpaid {index}: {e:?}")),
@@ -335,7 +335,7 @@ async fn release_locks(core: Core, rpc: Rpc, addrs: Addrs, status: Arc<Mutex<Wat
                     return Ok(()); // wait until every payout up to this state is applied
                 }
                 core.submit(Cmd::ReleaseLock { id, payouts_through: st.payout_count }, None).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
-                eprintln!("watcher: withdrawal #{id} expired unused (finalized) → money back to the user");
+                println!("watcher: withdrawal #{id} expired unused (finalized) → money back to the user");
                 status.lock().await.locks_released += 1;
                 Ok(())
             }

@@ -82,7 +82,7 @@ async fn main() -> Result<()> {
         Some(s) => format!(" (from the snapshot at #{s}, then re-applied {} with signatures checked)", rec.replayed),
         None => " (whole log, signatures checked)".into(),
     };
-    eprintln!("log: {} records replayed in {:?}, head {}{how}", rec.records, t0.elapsed(), committer::hex(&rec.head));
+    println!("log: {} records replayed in {:?}, head {}{how}", rec.records, t0.elapsed(), committer::hex(&rec.head));
 
     let trigger = Arc::new(Notify::new());
     let chain_cache = Arc::new(Mutex::new(ChainCache { voucher_max_ttl: cfg.limits.voucher_max_ttl, cap_min: cfg.limits.exposure_cap_min, cap_bps: cfg.limits.exposure_cap_bps, ..Default::default() }));
@@ -167,7 +167,7 @@ async fn main() -> Result<()> {
                         let mut ixs = program::compute_budget(30_000, 20_000).to_vec();
                         ixs.push(program::init_voucher_page(relayer.pubkey(), p));
                         match rpc.run(&relayer, &[], ixs).await {
-                            Ok(_) => eprintln!("voucher page {p} created"),
+                            Ok(_) => println!("voucher page {p} created"),
                             Err(e) => eprintln!("voucher page {p}: {e:#}"),
                         }
                     }
@@ -202,7 +202,7 @@ async fn main() -> Result<()> {
     let port: u16 = std::env::var("SCORE_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8787);
     let host = std::env::var("SCORE_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
-    eprintln!("score-node listening on http://127.0.0.1:{port}");
+    println!("score-node listening on http://127.0.0.1:{port}");
     axum::serve(listener, api::router(app)).await?;
     Ok(())
 }

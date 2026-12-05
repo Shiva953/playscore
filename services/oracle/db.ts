@@ -33,7 +33,8 @@ export type OutboxRow =
 const URL_ = process.env.DATABASE_URL || "";
 const EVERY_MS = Number(process.env.NEON_FLUSH_MS || 3 * 3600_000);
 const SOON_AT = 50;
-const log = (...a: unknown[]) => console.error("oracle: neon:", ...a);
+const log = (...a: unknown[]) => console.log("oracle: neon:", ...a);
+const warn = (...a: unknown[]) => console.error("oracle: neon:", ...a);
 
 export const neonConfigured = (): boolean => !!URL_;
 
@@ -113,7 +114,7 @@ export async function flush(store: Store): Promise<void> {
     neonStatus.lastError = null;
   } catch (e: any) {
     neonStatus.lastError = e.message ?? String(e);
-    log(`flush failed (kept for the next one): ${neonStatus.lastError}`);
+    warn(`flush failed (kept for the next one): ${neonStatus.lastError}`);
   } finally {
     store.flushNow();
     flushing = false;

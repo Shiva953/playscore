@@ -225,7 +225,7 @@ pub async fn run() -> Result<()> {
     crate::archiver::restore_if_empty(&archive, &paths, &wal).await.context("restoring from the archive")?;
     let log = SegWal::open(&paths.log, segment_bytes())?;
     let (seq, head) = last_on_disk(&paths.log)?;
-    eprintln!("replica: local log up to #{seq}; following {primary}");
+    println!("replica: local log up to #{seq}; following {primary}");
 
     let (tx, _) = broadcast::channel::<Arc<Record>>(16_384);
     let (views, events) = crate::views::spawn(paths.clone(), tx.subscribe());
@@ -249,7 +249,7 @@ pub async fn run() -> Result<()> {
     let port: u16 = std::env::var("SCORE_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8789);
     let host = std::env::var("SCORE_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
-    eprintln!("replica listening on http://{host}:{port}");
+    println!("replica listening on http://{host}:{port}");
     axum::serve(listener, app).await?;
     Ok(())
 }

@@ -724,7 +724,7 @@ pub fn spawn(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>) -> (Shared,
                     Some(f) => format!("snapshot at #{f} + {n} records"),
                     None => format!("{n} records (no snapshot)"),
                 };
-                eprintln!("views: ready at #{} from {how} in {} ms", w.seq, t0.elapsed().as_millis());
+                println!("views: ready at #{} from {how} in {} ms", w.seq, t0.elapsed().as_millis());
             }
             let seq = v.read().unwrap().seq;
             if seq > 0 && (from.is_none() || seq - snapped >= SNAPSHOT_EVERY) {
@@ -866,7 +866,7 @@ fn save_snapshot(v: &Shared, paths: &Paths) -> Option<u64> {
     };
     match body.and_then(|b| crate::snapshot::save(&paths.views_snap(), crate::snapshot::VIEWS, seq, &head, &b).map(|_| b.len())) {
         Ok(n) => {
-            eprintln!("views: snapshot at #{seq} saved ({:.1} MB in {} ms)", n as f64 / 1e6, t.elapsed().as_millis());
+            println!("views: snapshot at #{seq} saved ({:.1} MB in {} ms)", n as f64 / 1e6, t.elapsed().as_millis());
             Some(seq)
         }
         Err(e) => {

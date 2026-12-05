@@ -97,22 +97,25 @@ const explorer = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster
 async function startNode(): Promise<string> {
   nodeLog = "";
   node = Bun.spawn(["./backend/target/release/score-node"], { stderr: "pipe", stdout: "pipe", env: NODE_ENV });
-  (async () => {
-    const r = (node!.stderr as ReadableStream<Uint8Array>).getReader();
-    const d = new TextDecoder();
-    let partial = "";
-    for (;;) {
-      const { value, done } = await r.read();
-      if (done) break;
-      const text = d.decode(value);
-      nodeLog += text;
-      fullLog += text;
-      partial += text;
-      const lines = partial.split("\n");
-      partial = lines.pop() ?? "";
-      for (const l of lines) if (l.trim()) console.log(nodeLine(l));
-    }
-  })();
+  // Routine lines come on stdout, failures on stderr: read both.
+  for (const stream of [node.stdout, node.stderr] as ReadableStream<Uint8Array>[]) {
+    void (async () => {
+      const r = stream.getReader();
+      const d = new TextDecoder();
+      let partial = "";
+      for (;;) {
+        const { value, done } = await r.read();
+        if (done) break;
+        const text = d.decode(value);
+        nodeLog += text;
+        fullLog += text;
+        partial += text;
+        const lines = partial.split("\n");
+        partial = lines.pop() ?? "";
+        for (const l of lines) if (l.trim()) console.log(nodeLine(l));
+      }
+    })();
+  }
   for (let i = 0; i < 200; i++) {
     try {
       if ((await fetch(`${NODE}/v1/info`)).ok) break;

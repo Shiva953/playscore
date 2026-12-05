@@ -137,7 +137,7 @@ pub fn spawn(core: Core, rpc: Rpc, addrs: Addrs, operator: Arc<Keypair>, trigger
                         if c.answered > 0 {
                             also += &format!(" · answered {} forced request(s) in the same transaction", c.answered);
                         }
-                        eprintln!(
+                        println!(
                             "batch {seq}: covers log #{} · fingerprint {}… · finalized in {} ms{also} · https://explorer.solana.com/tx/{sig}?cluster=devnet",
                             snap.cut,
                             &hex(&snap.state_root)[..12],
@@ -316,7 +316,7 @@ async fn serve_rest(rpc: &Rpc, a: &Addrs, operator: &Keypair, s: &Snap) -> anyho
         }
         anyhow::ensure!(n > 0, "a forced answer doesn't fit in a transaction");
         let sig = rpc.run(operator, &[], with_budget(SERVE_CU * n, &body)).await?;
-        eprintln!("forced: answered {n} request(s) (#{}..#{}) · https://explorer.solana.com/tx/{sig}?cluster=devnet", rest[0].index, rest[n as usize - 1].index);
+        println!("forced: answered {n} request(s) (#{}..#{}) · https://explorer.solana.com/tx/{sig}?cluster=devnet", rest[0].index, rest[n as usize - 1].index);
         served += n as u64;
         done += n as u64;
         rest = &rest[n as usize..];

@@ -243,7 +243,7 @@ pub fn spawn(archive: Archive, core: Core, paths: Paths) {
             (s.archived_seq, s.chunks, s.engine_snap, s.views_snap) = (st.archived, st.chunks, st.engine_snap, st.views_snap);
         }
         archive.set_error(None);
-        eprintln!("archive: {} holds the log up to #{}", store.describe(), st.archived);
+        println!("archive: {} holds the log up to #{}", store.describe(), st.archived);
         let (mut engine_at, mut views_at): (Option<Instant>, Option<Instant>) = (None, None);
         loop {
             match tick(store, &paths, &core, &archive, &mut st, &mut engine_at, &mut views_at).await {
@@ -319,7 +319,7 @@ async fn tick(store: &Store, paths: &Paths, core: &Core, archive: &Archive, st: 
         let mut s = archive.0.status.lock().unwrap();
         (s.archived_seq, s.chunks, s.last_put_ms) = (last, st.chunks, t.elapsed().as_millis() as u64);
         if last - first > 1_000 {
-            eprintln!("archive: #{first}-#{last} uploaded ({:.1} MB → {:.1} MB zstd)", raw as f64 / 1e6, body.len() as f64 / 1e6);
+            println!("archive: #{first}-#{last} uploaded ({:.1} MB → {:.1} MB zstd)", raw as f64 / 1e6, body.len() as f64 / 1e6);
         }
     }
     // 2. Snapshots, once the log they were taken at is archived (so the archive is always whole).
@@ -373,7 +373,7 @@ fn prune(log: &Path, budget: u64, keep_from: u64, archived: u64) -> Result<(u64,
         std::fs::remove_file(&w[0].path)?;
         total -= w[0].bytes;
         n += 1;
-        eprintln!("archive: removed local segment #{}-#{last_seq} (archived, covered by snapshots)", w[0].first);
+        println!("archive: removed local segment #{}-#{last_seq} (archived, covered by snapshots)", w[0].first);
     }
     Ok((n, total))
 }
@@ -432,7 +432,7 @@ pub async fn restore_if_empty(archive: &Archive, paths: &Paths, old_wal: &Path) 
     if chunks.is_empty() {
         return Ok(false);
     }
-    eprintln!("archive: this machine has no log; restoring from {}", store.describe());
+    println!("archive: this machine has no log; restoring from {}", store.describe());
     std::fs::create_dir_all(&paths.log)?;
     let mut st = State { target: store.describe(), chunks: chunks.len() as u64, ..Default::default() };
     // Snapshots, each only if it is whole and its log is archived.
@@ -470,7 +470,7 @@ pub async fn restore_if_empty(archive: &Archive, paths: &Paths, old_wal: &Path) 
     std::fs::File::open(&paths.log)?.sync_all()?;
     st.archived = archived_to;
     save_state(paths, &st)?;
-    eprintln!("archive: restored log #{first}-#{archived_to}{}", if have_both { format!(" and snapshots (engine #{}, views #{})", st.engine_snap, st.views_snap) } else { String::new() });
+    println!("archive: restored log #{first}-#{archived_to}{}", if have_both { format!(" and snapshots (engine #{}, views #{})", st.engine_snap, st.views_snap) } else { String::new() });
     Ok(true)
 }
 
