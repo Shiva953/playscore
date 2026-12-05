@@ -142,9 +142,18 @@ export class NodeApi {
     await Promise.all([this.info(), this.blockhash()]);
   }
 
-  /** The nonce the next command will use (after `ready()` it is known without a request). */
+  /** The last nonce known to be used by `user`. */
   nonceFor(user: string): bigint {
     return this.nonces.get(user) ?? 0n;
+  }
+
+  /**
+   * Tell the client a nonce the server has seen (e.g. from the user view), so the next command needs
+   * no lookup. Only ever moves forward.
+   */
+  noteNonce(user: string, used: bigint): void {
+    const have = this.nonces.get(user);
+    if (have === undefined || used > have) this.nonces.set(user, used);
   }
 
   private serial<T>(user: string, f: () => Promise<T>): Promise<T> {
@@ -157,11 +166,16 @@ export class NodeApi {
     return next;
   }
 
+  /**
+   * The next nonce. Known locally after the first command (or a user view), so an order costs no
+   * extra round trip. The engine accepts any nonce above the last one used, so a local value that
+   * runs ahead (a refused command) is fine; one left behind by another tab or device comes back as
+   * BadNonce, and `submit` then asks the server once and retries.
+   */
   private async nextNonce(user: string): Promise<bigint> {
-    const acct = await this.get<{ nonce: number }>(`/v1/users/${user}`);
-    const server = BigInt(acct.nonce);
-    const local = this.nonces.get(user) ?? 0n;
-    const n = (server > local ? server : local) + 1n;
+    let last = this.nonces.get(user);
+    if (last === undefined) last = BigInt((await this.get<{ nonce: number }>(`/v1/users/${user}`)).nonce);
+    const n = last + 1n;
     this.nonces.set(user, n);
     return n;
   }
@@ -200,10 +214,13 @@ export class NodeApi {
     });
   }
 
-  /** A blockhash lasts ~150 slots; reuse one for 20s so back-to-back transactions skip a round trip. */
+  /**
+   * A blockhash lasts ~150 slots (~60 s); reuse one for 40 s so transactions skip a round trip,
+   * leaving ≥ 20 s to sign and land (the relayer rebroadcasts until it lands or expires).
+   */
   private bh: { blockhash: string; lastValidBlockHeight: number; at: number } | null = null;
   private blockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }> {
-    if (this.bh && Date.now() - this.bh.at < 20_000) return Promise.resolve(this.bh);
+    if (this.bh && Date.now() - this.bh.at < 40_000) return Promise.resolve(this.bh);
     return this.get<{ blockhash: string; lastValidBlockHeight: number }>("/v1/blockhash").then((b) => {
       this.bh = { ...b, at: Date.now() };
       return b;

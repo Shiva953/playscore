@@ -69,6 +69,12 @@ import type {
 const M = 1e6; // base units per USDC / token
 const PX = 1e9; // price scale
 const SLIPPAGE = 0.01;
+/**
+ * A buy or sell trades on the quote the screen is showing if it's this recent. Older, or none, and it
+ * quotes again first. Either way the order carries a minimum it must get (SLIPPAGE), so a price
+ * that moved since is refused by the engine, never filled worse.
+ */
+const QUOTE_REUSE_MS = 10_000;
 const SESSION_KEY = "score:session:devnet:v1";
 const BURNER_KEY = "score:burner:v1";
 
@@ -125,6 +131,8 @@ interface TradeRow {
 }
 interface UserView {
   seq: number;
+  /** Last command nonce the read model has seen for this user. */
+  nonce: number;
   free: number;
   locked: number;
   inOrders: number;
@@ -141,6 +149,15 @@ interface UserView {
   orders: { id: number; player: number; side: "buy" | "sell"; px: number; remaining: number }[];
   claims: { round: number; player: number; amount: number; electionPx: number | null }[];
   activity: { id: string; seq: number; ts: number; kind: string; player: number | null; usdc: number; tokens: number; detail: string }[];
+}
+/** score-node's "user" stream event: the numbers a waiting action needs. */
+interface UserEvent {
+  user: string;
+  seq: number;
+  free?: number;
+  nonce?: number;
+  deposits?: number;
+  withdrawals?: number;
 }
 interface OraclePlayer {
   id: string;
@@ -218,6 +235,24 @@ function engineError(code: string | null | undefined, ctx: { ticker?: string } =
   return hit ? new ProtocolError(hit[0], hit[1]) : new ProtocolError("NETWORK", "Something went wrong on the server. Try again.");
 }
 
+/**
+ * How long an action took, click to result, kept on `window.__scoreTimings` (last 50) and printed
+ * when `localStorage.scoreTiming = "1"`. For measuring the app as a user feels it.
+ */
+function timing(label: string, t0: number): void {
+  if (typeof window === "undefined") return;
+  const ms = Math.round(performance.now() - t0);
+  const w = window as unknown as { __scoreTimings?: { label: string; ms: number; at: number }[] };
+  const list = (w.__scoreTimings ??= []);
+  list.push({ label, ms, at: Date.now() });
+  if (list.length > 50) list.shift();
+  try {
+    if (localStorage.getItem("scoreTiming") === "1") console.info(`[score] ${label}: ${ms} ms`);
+  } catch {
+    // storage blocked: the list above still has it
+  }
+}
+
 function rethrow(e: unknown, ctx: { ticker?: string } = {}): never {
   if (e instanceof ProtocolError) throw e;
   if (e instanceof ApiError) {
@@ -264,6 +299,12 @@ export class ApiProtocolClient implements ProtocolClient {
   private stoppedOnce = false;
   private settling = new Map<number, { pool: number; timer: ReturnType<typeof setTimeout> }>();
   private funding = false;
+  /** Pushed "user" events for the signed-in user, for actions waiting on them (no polling). */
+  private userWaiters = new Set<(m: UserEvent) => void>();
+  /** Pushed landing / failure of our relayed transactions, by signature. */
+  private txWaiters = new Map<string, (status: string) => void>();
+  /** The quotes the screen is showing, so a click trades on them without asking again. */
+  private quotes = new Map<string, { at: number; q: Quote }>();
 
   constructor(private opts: ApiClientOptions) {
     this.node = new NodeApi(opts.node);
@@ -393,7 +434,14 @@ export class ApiProtocolClient implements ProtocolClient {
         }
         return;
       case "user":
-        if (m.user === this.me()) this.emit({ type: "user" });
+        if (m.user === this.me()) {
+          if (typeof m.nonce === "number") this.node.noteNonce(m.user, BigInt(m.nonce));
+          for (const w of this.userWaiters) w(m);
+          this.emit({ type: "user" });
+        }
+        return;
+      case "tx":
+        this.txWaiters.get(m.sig)?.(m.status);
         return;
       case "credited": {
         const mine = Array.isArray(m.users) && m.users.includes(this.me());
@@ -513,6 +561,8 @@ export class ApiProtocolClient implements ProtocolClient {
     const me = this.me();
     if (!me) return (this.user = null);
     this.user = await this.node.get<UserView>(`/v1/view/users/${me}?${this.after()}`);
+    // The next order then signs without asking the server for a nonce.
+    if (typeof this.user.nonce === "number") this.node.noteNonce(me, BigInt(this.user.nonce));
     return this.user;
   }
 
@@ -973,7 +1023,31 @@ export class ApiProtocolClient implements ProtocolClient {
     return { ok: false, error, side, venue, playerId: id, usdc: 0, tokens: 0, avgPrice: 0, spotBefore: 0, spotAfter: 0, priceImpact: 0, fees: [], totalFees: 0, receive: 0, refund: 0, bonds: false, cap: null, holdAgeDays: null, warnings: [] };
   }
 
+  private quoteKey(side: "buy" | "sell", id: PlayerId, input: unknown): string {
+    return `${this.me() ?? "-"}:${side}:${id}:${JSON.stringify(input)}`;
+  }
+
+  /** The quote the screen showed for exactly this order, if recent: trading on it saves a round trip. */
+  private recentQuote(key: string): Quote | null {
+    const hit = this.quotes.get(key);
+    return hit && hit.q.ok && Date.now() - hit.at < QUOTE_REUSE_MS ? hit.q : null;
+  }
+
+  private remember(key: string, q: Quote): Quote {
+    this.quotes.set(key, { at: Date.now(), q });
+    if (this.quotes.size > 32) this.quotes.delete(this.quotes.keys().next().value!);
+    return q;
+  }
+
   async quoteBuy(id: PlayerId, usdc: number): Promise<Quote> {
+    return this.remember(this.quoteKey("buy", id, usdc), await this.computeQuoteBuy(id, usdc));
+  }
+
+  async quoteSell(id: PlayerId, input: { usdc: number } | { tokens: number }): Promise<Quote> {
+    return this.remember(this.quoteKey("sell", id, input), await this.computeQuoteSell(id, input));
+  }
+
+  private async computeQuoteBuy(id: PlayerId, usdc: number): Promise<Quote> {
     await this.base();
     const status = this.statusOf(id);
     const pr = PLAYERS_BY_ID[id]!;
@@ -1033,7 +1107,7 @@ export class ApiProtocolClient implements ProtocolClient {
     return quote;
   }
 
-  async quoteSell(id: PlayerId, input: { usdc: number } | { tokens: number }): Promise<Quote> {
+  private async computeQuoteSell(id: PlayerId, input: { usdc: number } | { tokens: number }): Promise<Quote> {
     await this.base();
     const status = this.statusOf(id);
     const pr = PLAYERS_BY_ID[id]!;
@@ -1126,18 +1200,46 @@ export class ApiProtocolClient implements ProtocolClient {
     return addressBytes(this.session!.address);
   }
 
+  /**
+   * Submit an order built from a quote: the quote the screen showed if it's recent (no extra round
+   * trip), otherwise a fresh one. If the market changed state since (it bonded, so the curve order is
+   * now a pool order), quote again and retry once.
+   */
+  private async tradeOnQuote<T>(key: string, quote: () => Promise<Quote>, send: (q: Quote) => Promise<T>, ticker: string): Promise<T> {
+    let q = this.recentQuote(key) ?? (await quote());
+    for (let attempt = 0; ; attempt++) {
+      if (!q.ok) throw new ProtocolError((q.error?.code as ProtocolErrorCode) ?? "INVALID_AMOUNT", q.error?.message ?? "Can't trade that.");
+      try {
+        return await send(q);
+      } catch (e) {
+        if (attempt === 0 && e instanceof ApiError && e.code === "WrongState") {
+          q = await quote();
+          continue;
+        }
+        rethrow(e, { ticker });
+      }
+    }
+  }
+
   async buy(id: PlayerId, usdc: number): Promise<TxResult> {
     const s = await this.needSigner();
-    const q = await this.quoteBuy(id, usdc);
-    if (!q.ok) throw new ProtocolError((q.error?.code as ProtocolErrorCode) ?? "INVALID_AMOUNT", q.error?.message ?? "Can't buy that.");
+    const t0 = performance.now();
     const n = this.engineId(id);
     const ticker = PLAYERS_BY_ID[id]!.ticker;
-    const minTokens = BigInt(Math.floor(q.tokens * (1 - SLIPPAGE) * M));
     const usdcIn = BigInt(Math.floor(usdc * M));
-    const r = await this.node
-      .submit(s, (nonce) => (q.venue === "curve" ? { BuyCurve: { user: this.key(), nonce, player: n, usdcIn, minTokens } } : { Buy: { user: this.key(), nonce, player: n, usdcIn, minTokens, limitPx: 0n } }))
-      .catch((e) => rethrow(e, { ticker }));
+    const { q, r } = await this.tradeOnQuote(
+      this.quoteKey("buy", id, usdc),
+      () => this.quoteBuy(id, usdc),
+      async (q) => {
+        const minTokens = BigInt(Math.floor(q.tokens * (1 - SLIPPAGE) * M));
+        const r = await this.node.submit(s, (nonce) => (q.venue === "curve" ? { BuyCurve: { user: this.key(), nonce, player: n, usdcIn, minTokens } } : { Buy: { user: this.key(), nonce, player: n, usdcIn, minTokens, limitPx: 0n } }));
+        return { q, r };
+      },
+      ticker
+    );
     this.done(r.seq);
+    this.quotes.clear(); // the price just moved
+    timing("buy", t0);
     const o = r.outcome.Bought ?? r.outcome.Traded;
     const tokens = tok(o.tokens);
     const spent = q.venue === "curve" ? usd(o.cost + o.fee) : usd(o.usdc);
@@ -1146,16 +1248,23 @@ export class ApiProtocolClient implements ProtocolClient {
 
   async sell(id: PlayerId, input: { usdc: number } | { tokens: number }): Promise<TxResult> {
     const s = await this.needSigner();
-    const q = await this.quoteSell(id, input);
-    if (!q.ok) throw new ProtocolError((q.error?.code as ProtocolErrorCode) ?? "INVALID_AMOUNT", q.error?.message ?? "Can't sell that.");
+    const t0 = performance.now();
     const n = this.engineId(id);
     const ticker = PLAYERS_BY_ID[id]!.ticker;
-    const tokens = q.venue === "curve" ? BigInt(Math.floor(q.tokens * 1000)) * 1000n : BigInt(Math.floor(q.tokens * M));
-    const minUsdc = BigInt(Math.floor(q.receive * (1 - SLIPPAGE) * M));
-    const r = await this.node
-      .submit(s, (nonce) => (q.venue === "curve" ? { SellCurve: { user: this.key(), nonce, player: n, tokens, minUsdc } } : { Sell: { user: this.key(), nonce, player: n, tokensIn: tokens, minUsdc, limitPx: 0n } }))
-      .catch((e) => rethrow(e, { ticker }));
+    const { q, r, tokens } = await this.tradeOnQuote(
+      this.quoteKey("sell", id, input),
+      () => this.quoteSell(id, input),
+      async (q) => {
+        const tokens = q.venue === "curve" ? BigInt(Math.floor(q.tokens * 1000)) * 1000n : BigInt(Math.floor(q.tokens * M));
+        const minUsdc = BigInt(Math.floor(q.receive * (1 - SLIPPAGE) * M));
+        const r = await this.node.submit(s, (nonce) => (q.venue === "curve" ? { SellCurve: { user: this.key(), nonce, player: n, tokens, minUsdc } } : { Sell: { user: this.key(), nonce, player: n, tokensIn: tokens, minUsdc, limitPx: 0n } }));
+        return { q, r, tokens };
+      },
+      ticker
+    );
     this.done(r.seq);
+    this.quotes.clear();
+    timing("sell", t0);
     const o = r.outcome.Sold ?? r.outcome.Traded;
     const got = q.venue === "curve" ? usd(o.usdc_out) : usd(o.usdc);
     return { ok: true, id: String(r.seq), summary: `Sold ${fmtTok(tok(Number(tokens)))} $${ticker} for ${fmtUsd(got)}`, tokens: tok(Number(tokens)), usdc: got };
@@ -1277,24 +1386,101 @@ export class ApiProtocolClient implements ProtocolClient {
     }
   }
 
+  /**
+   * Wait for something the server pushes, with a slow poll as the fallback (a dropped stream, a
+   * missed event). `pushed` registers a listener that calls `hit(true)` / `hit(false)` and returns
+   * its cleanup; `poll` returns true (done), false (failed) or null (not yet). Resolves true when done,
+   * false on timeout; `failed` is thrown if either side reports failure.
+   */
+  private waitFor(opts: { pushed: (hit: (ok: boolean) => void) => () => void; poll: () => Promise<boolean | null>; every: number; timeout: number; failed: () => Error }): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      let over = false;
+      const finish = (v: boolean | Error) => {
+        if (over) return;
+        over = true;
+        cleanup();
+        clearTimeout(timer);
+        clearInterval(tick);
+        if (v instanceof Error) reject(v);
+        else resolve(v);
+      };
+      const cleanup = opts.pushed((ok) => finish(ok ? true : opts.failed()));
+      let polling = false;
+      const tick = setInterval(async () => {
+        if (polling || over) return;
+        polling = true;
+        const r = await opts.poll().catch(() => null);
+        polling = false;
+        if (r === true) finish(true);
+        else if (r === false) finish(opts.failed());
+      }, opts.every);
+      const timer = setTimeout(() => finish(false), opts.timeout);
+    });
+  }
+
+  /** A relayed transaction is final (pushed by the node; polled every second as a fallback). */
+  private untilFinal(sig: string, failed: () => Error, timeout = 60_000): Promise<boolean> {
+    return this.waitFor({
+      pushed: (hit) => {
+        this.txWaiters.set(sig, (status) => {
+          if (status === "finalized") hit(true);
+          else if (status === "failed") hit(false);
+        });
+        return () => this.txWaiters.delete(sig);
+      },
+      poll: async () => {
+        const st = await this.node.get<{ status: string }>(`/v1/tx/${sig}`);
+        return st.status === "failed" ? false : st.status === "confirmed" || st.status === "finalized" ? true : null;
+      },
+      every: 1_000,
+      timeout,
+      failed,
+    });
+  }
+
   private async depositAndWait(s: ScoreSigner, amount: number): Promise<TxResult> {
-    const before = (await this.node.get<UserView>(`/v1/view/users/${s.address}`)).deposits;
-    const sig = await this.node.deposit(s, BigInt(Math.floor(amount * M))).catch((e) => rethrow(e));
-    const t0 = Date.now();
-    while (Date.now() - t0 < 75_000) {
-      await sleep(400);
-      const u = await this.node.get<UserView>(`/v1/view/users/${s.address}`).catch(() => null);
-      if (u && u.deposits >= before + Math.floor(amount * M)) {
-        this.done(u.seq);
-        this.emit({ type: "user" });
-        return { ok: true, id: sig, signature: sig, summary: `${fmtUsd(amount)} moved to trading`, usdc: amount };
-      }
-      if ((Date.now() - t0) % 2000 < 450) {
+    const t0 = performance.now();
+    const raw = Math.floor(amount * M);
+    // The baseline is read while the transaction is being signed: it's answered long before the
+    // deposit can be final, so it can't already include it.
+    const before = this.node.get<UserView>(`/v1/view/users/${s.address}`).then((u) => u.deposits);
+    before.catch(() => {});
+    const sig = await this.node.deposit(s, BigInt(raw)).catch((e) => rethrow(e));
+    const target = (await before.catch(rethrow)) + raw;
+    const failed = () => new ProtocolError("NETWORK", "The deposit failed on Solana. Nothing was taken from your wallet.");
+    // Credited once Solana finalizes it and the watcher reports it: the node pushes that to us.
+    const ok = await this.waitFor({
+      pushed: (hit) => {
+        const w = (m: UserEvent) => {
+          if (typeof m.deposits === "number" && m.deposits >= target) {
+            this.done(m.seq); // later reads wait for the read model to include it
+            hit(true);
+          }
+        };
+        this.userWaiters.add(w);
+        this.txWaiters.set(sig, (status) => status === "failed" && hit(false));
+        return () => {
+          this.userWaiters.delete(w);
+          this.txWaiters.delete(sig);
+        };
+      },
+      poll: async () => {
+        const u = await this.node.get<UserView>(`/v1/view/users/${s.address}`);
+        if (u.deposits >= target) {
+          this.done(u.seq);
+          return true;
+        }
         const st = await this.node.get<{ status: string }>(`/v1/tx/${sig}`).catch(() => null);
-        if (st?.status === "failed") throw new ProtocolError("NETWORK", "The deposit failed on Solana. Nothing was taken from your wallet.");
-      }
-    }
-    throw new ProtocolError("NETWORK", "The deposit is taking longer than usual. It will show up in your balance once Solana finalizes it.");
+        return st?.status === "failed" ? false : null;
+      },
+      every: 1_000,
+      timeout: 75_000,
+      failed,
+    });
+    if (!ok) throw new ProtocolError("NETWORK", "The deposit is taking longer than usual. It will show up in your balance once Solana finalizes it.");
+    this.emit({ type: "user" });
+    timing("deposit", t0);
+    return { ok: true, id: sig, signature: sig, summary: `${fmtUsd(amount)} moved to trading`, usdc: amount };
   }
 
   /**
@@ -1322,41 +1508,35 @@ export class ApiProtocolClient implements ProtocolClient {
    */
   private async moveToWallet(s: ScoreSigner, raw: number, opts: { settle?: boolean; nonce?: bigint } = {}): Promise<TxResult & { mode: "instant" | "request" }> {
     const amount = raw / M;
-    const u = await this.node.get<UserView>(`/v1/view/users/${s.address}`);
-    if (u.free < raw) throw new ProtocolError("INSUFFICIENT_USDC", `You have ${fmtUsd(usd(u.free))} free to move.`);
-    const w0 = await this.walletRaw(s.address).catch(() => 0);
+    const t0 = performance.now();
+    // The balance check uses what's already on screen when we have it (the engine refuses an
+    // overdraw anyway); the wallet's starting balance is only needed for an over-the-cap request.
+    const free = this.user && this.session?.address === s.address ? this.user.free : (await this.node.get<UserView>(`/v1/view/users/${s.address}`)).free;
+    if (free < raw) throw new ProtocolError("INSUFFICIENT_USDC", `You have ${fmtUsd(usd(free))} free to move.`);
+    const w0 = this.walletRaw(s.address).catch(() => 0);
     const r = await this.node.withdraw(s, BigInt(raw), { nonce: opts.nonce }).catch((e) => rethrow(e));
     this.emit({ type: "user" });
     if (opts.settle === false) return { ok: true, id: r.signature, signature: r.signature, summary: `${fmtUsd(amount)} moved to your wallet`, usdc: amount, mode: r.mode };
-    // Instant: wait for the USDC to reach the wallet. Request: paid after the next batch (seconds).
-    const t0 = Date.now();
-    let landed = false;
-    while (Date.now() - t0 < 60_000) {
-      await sleep(500);
-      const w = await this.walletRaw(s.address).catch(() => null);
-      if (w !== null && w >= w0 + raw) {
-        landed = true;
-        break;
-      }
-      const st = await this.node.get<{ status: string }>(`/v1/tx/${r.signature}`).catch(() => null);
-      if (st?.status === "failed") throw new ProtocolError("NETWORK", "The withdrawal transaction failed. Your USDC goes back to your balance when the permit expires (a few minutes).");
+    const failed = () => new ProtocolError("NETWORK", "The withdrawal transaction failed. Your USDC goes back to your balance when the permit expires (a few minutes).");
+    let landed: boolean;
+    if (r.mode === "instant") {
+      // The same transaction pays custody → wallet: once it's final, the USDC is there.
+      landed = await this.untilFinal(r.signature, failed);
+    } else {
+      // A request is paid by the committer after the next batch (seconds): watch the wallet.
+      const start = await w0;
+      landed = await this.waitFor({ pushed: () => () => {}, poll: async () => ((await this.walletRaw(s.address)) >= start + raw ? true : null), every: 1_000, timeout: 60_000, failed });
     }
     if (!landed) throw new ProtocolError("NETWORK", "Your USDC is taking longer than usual to leave score. It will show up in your balance; try again in a minute.");
     this.emit({ type: "user" });
+    timing(`withdraw (${r.mode})`, t0);
     return { ok: true, id: r.signature, signature: r.signature, summary: `${fmtUsd(amount)} moved to your wallet`, usdc: amount, mode: r.mode };
   }
 
-  /** Wait until the destination's token account has received `raw` (final on Solana). */
-  private async settle(sig: string, dest: string, raw: number): Promise<void> {
-    const t0 = Date.now();
-    for (;;) {
-      await sleep(300);
-      const d = await this.node.get<{ confirmed: number }>(`/v1/wallet/${dest}`).catch(() => null);
-      if (d && d.confirmed >= raw) return;
-      const st = await this.node.get<{ status: string }>(`/v1/tx/${sig}`).catch(() => null);
-      if (st?.status === "failed") throw new ProtocolError("NETWORK", "The withdrawal failed on Solana. Your cash is unchanged in your wallet.");
-      if (Date.now() - t0 > 60_000) throw new ProtocolError("NETWORK", "The withdrawal is taking longer than usual. Check the address in a minute before trying again.");
-    }
+  /** Wait until a send / pay-out transaction is final: the destination then holds the USDC. */
+  private async settle(sig: string): Promise<void> {
+    const ok = await this.untilFinal(sig, () => new ProtocolError("NETWORK", "The withdrawal failed on Solana. Your cash is unchanged in your wallet."));
+    if (!ok) throw new ProtocolError("NETWORK", "The withdrawal is taking longer than usual. Check the address in a minute before trying again.");
   }
 
   /** Wallet → another address, `raw` base units. Resolves once final. */
@@ -1365,7 +1545,7 @@ export class ApiProtocolClient implements ProtocolClient {
     const [w, d] = await Promise.all([this.walletRaw(s.address).catch(rethrow), this.node.get<{ exists: boolean }>(`/v1/wallet/${dest}`).catch(rethrow)]);
     if (w < raw) throw new ProtocolError("INSUFFICIENT_USDC", `Your wallet holds ${fmtUsd(usd(w))}.`);
     const sig = await this.node.send(s, dest, BigInt(raw), !d.exists, opts.nonce).catch((e) => rethrow(e));
-    if (opts.settle !== false) await this.settle(sig, dest, raw);
+    if (opts.settle !== false) await this.settle(sig);
     this.emit({ type: "user" });
     return { ok: true, id: sig, signature: sig, summary: `${fmtUsd(amount)} sent to ${short(dest)}`, usdc: amount };
   }
@@ -1417,7 +1597,7 @@ export class ApiProtocolClient implements ProtocolClient {
         if (raw > w) {
           const r = await this.node.withdraw(s, BigInt(raw), { to: dest, createAccount: !(await this.node.get<{ exists: boolean }>(`/v1/wallet/${dest}`).then((d) => d.exists).catch(() => true)) }).catch((e) => rethrow(e));
           if (r.mode === "instant") {
-            await this.settle(r.signature, dest, raw);
+            await this.settle(r.signature);
             return { ok: true, id: r.signature, signature: r.signature, summary: `${fmtUsd(amount)} sent to ${short(dest)}`, usdc: amount };
           }
           await this.moveToWallet(s, raw - w, { settle: true });

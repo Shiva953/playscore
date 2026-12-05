@@ -412,12 +412,20 @@ async fn relay(State(a): S, Json(r): Json<Relay>) -> Response {
     }
     a.relay.lock().await.accepted += 1;
     eprintln!("relayer: co-signed and sent {sig}");
-    let (rpc, stats) = (a.rpc.clone(), a.relay.clone());
+    let (rpc, stats, events) = (a.rpc.clone(), a.relay.clone(), a.view_events.clone());
     tokio::spawn(async move {
         let limit = rpc.block_height().await.unwrap_or(0) + 160;
+        // Pushed to the app as soon as it's final (or failed), so it needn't poll the chain.
         match rpc.send_until_finalized(&tx, limit).await {
-            Ok(_) => stats.lock().await.landed += 1,
+            Ok(_) => {
+                stats.lock().await.landed += 1;
+                let _ = events.send(json!({"type": "tx", "sig": sig.to_string(), "status": "finalized"}));
+            }
             Err(e) => {
+                // Refused on-chain or expired: it will never land. A plain timeout says nothing.
+                let msg = e.to_string();
+                let status = if msg.contains("failed:") || msg.contains("expired") { "failed" } else { "unknown" };
+                let _ = events.send(json!({"type": "tx", "sig": sig.to_string(), "status": status}));
                 let mut s = stats.lock().await;
                 s.failed += 1;
                 s.last_error = Some(e.to_string());

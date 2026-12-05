@@ -599,7 +599,13 @@ impl Views {
             if self.ready {
                 self.sample(&u, ts);
             }
-            self.emit(json!({"type": "user", "seq": seq, "user": bs(&u)}));
+            // The numbers a waiting client needs (a deposit landed, the next nonce), so it needn't poll.
+            let (acct, ui) = (self.engine.account(&u), self.users.get(&u));
+            self.emit(json!({
+                "type": "user", "seq": seq, "user": bs(&u),
+                "free": acct.free, "nonce": acct.nonce,
+                "deposits": ui.map_or(0, |x| x.deposits), "withdrawals": ui.map_or(0, |x| x.withdrawals),
+            }));
         }
     }
 
