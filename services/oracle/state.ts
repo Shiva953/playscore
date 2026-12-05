@@ -1,8 +1,11 @@
 // Oracle state: everything the engine doesn't hold (player id map, launch schedule, the live round's
-// match simulation, round results with their boards, form). Saved as JSON (temp file + rename) so a
-// restart resumes the same round and never re-rolls a match that's already under way.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+// match simulation, the latest round results with their boards, form, faucet use) plus the outbox
+// of rows on their way to Neon. Saved as JSON (temp file + fsync + rename) so a restart resumes the
+// same round and never re-rolls a match that's already under way. `flushNow()` is the
+// acknowledgement point: whatever it saved survives a crash.
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
+import type { OutboxRow } from "./db";
 import type { FormEntry, MatchPlan, SimState } from "@score/core";
 import type { BoardView, MatchEventView, RoundPhase } from "@/lib/protocol/types";
 
@@ -24,6 +27,11 @@ export interface RoundRuntime {
   liveProgress: number;
   events: MatchEventView[];
   resultSent: boolean;
+  /**
+   * The result, worked out once and saved before RoundResult is sent, so a crash in between
+   * re-sends exactly the same payouts (computed → sent → recorded).
+   */
+  pending?: { payouts: [number, string][]; result: OracleResult } | null;
 }
 
 export interface OracleResult {
@@ -55,19 +63,36 @@ export interface OracleState {
   prevBps: number | null;
   /** Faucet use per Privy user (or address in open mode). */
   faucet: Record<string, { total: number; times: number[] }>;
-  /** Sign-in gate answers per Privy user. */
-  profiles: Record<string, { country: string; acceptedTerms: boolean; address: string; at: number }>;
+  /** Users and settled rounds not yet written to Neon (see db.ts). */
+  outbox: OutboxRow[];
 }
 
+/** The pre-Neon sign-in record (`profiles`), moved into the outbox once on load. */
+type LegacyProfile = { country: string; acceptedTerms: boolean; address: string; at: number };
+
 export function emptyState(): OracleState {
-  return { version: 1, ids: {}, nextId: 1001, schedule: {}, listedAt: {}, round: null, results: [], form: {}, payHistory: [], prevBps: null, faucet: {}, profiles: {} };
+  return { version: 1, ids: {}, nextId: 1001, schedule: {}, listedAt: {}, round: null, results: [], form: {}, payHistory: [], prevBps: null, faucet: {}, outbox: [] };
+}
+
+function load(path: string): OracleState {
+  if (!existsSync(path)) return emptyState();
+  const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<OracleState> & { profiles?: Record<string, LegacyProfile> };
+  const { profiles, ...rest } = raw;
+  const st: OracleState = { ...emptyState(), ...rest };
+  // Their addresses came from the client unchecked, so they go over without a wallet; the next
+  // sign-in fills it in from Privy.
+  for (const [did, p] of Object.entries(profiles ?? {})) {
+    st.outbox.push({ kind: "user", did, pubkey: null, status: p.acceptedTerms && p.country ? 1 : 0, country: p.country ? p.country.slice(0, 2).toUpperCase() : null, termsVersion: p.acceptedTerms ? 1 : null, termsAt: p.acceptedTerms ? p.at : null, loginAt: p.at });
+  }
+  return st;
 }
 
 export class Store {
   state: OracleState;
   private dirty = false;
   constructor(readonly path: string) {
-    this.state = existsSync(path) ? { ...emptyState(), ...JSON.parse(readFileSync(path, "utf8")) } : emptyState();
+    this.state = load(path);
+    this.dirty = true; // writes the current format once (e.g. after moving old profiles)
     mkdirSync(dirname(path), { recursive: true });
     setInterval(() => this.flush(), 1_000).unref?.();
   }
@@ -76,9 +101,25 @@ export class Store {
   }
   flush(): void {
     if (!this.dirty) return;
+    this.flushNow();
+  }
+  /** Save now and fsync: once this returns, the state survives a crash. */
+  flushNow(): void {
     this.dirty = false;
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.state));
+    const fd = openSync(tmp, "w");
+    try {
+      writeSync(fd, JSON.stringify(this.state));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, this.path);
+    const dir = openSync(dirname(this.path), "r");
+    try {
+      fsyncSync(dir);
+    } finally {
+      closeSync(dir);
+    }
   }
 }

@@ -37,10 +37,12 @@ import {
   type SimPlayerInput,
   type WindowKind,
 } from "@score/core";
+import { getAddressEncoder, type Address } from "@solana/kit";
 import type { ServerWebSocket } from "bun";
 import { eventLabel } from "@/lib/protocol/mock/helpers";
 import type { BoardView, LiveScoreView, MatchEventView, RoundState } from "@/lib/protocol/types";
 import { NodeApi } from "@/lib/score-api/node";
+import { neonStatus, startFlusher } from "./db";
 import { mintTo } from "./faucet";
 import { privyConfigured, solanaWallets, verifyAccessToken } from "./privy";
 import { Store, type OracleResult, type RoundRuntime } from "./state";
@@ -301,56 +303,83 @@ function boardViews(alloc: RoundAllocation): BoardView[] {
     });
 }
 
+/**
+ * Settle a round: computed → sent → recorded. The result (payouts, boards, form) is worked out once
+ * and saved with fsync before RoundResult goes to the engine, so a crash anywhere re-sends exactly
+ * the same payouts and records the round once.
+ */
 async function settle(r: RoundRuntime): Promise<void> {
-  advanceLive(r, 1);
-  const w = windowForRound(r.round);
-  const { entries } = entriesFor({ ...r, phase: "ended" });
-  const ctrl = controller();
-  const alloc = allocateRoundPool(buildBoards(entries, w.kind === "ucl"), ctrl.roundPool);
-  let payouts = Object.entries(alloc.playerPayouts)
-    .filter(([, usd]) => usd > 0)
-    .map(([id, usd]) => [S.ids[id]!, BigInt(Math.floor(usd * 1e6))] as [number, bigint])
-    .filter(([, a]) => a > 0n);
-  const total = payouts.reduce((a, [, x]) => a + x, 0n);
-  const vaultMicro = BigInt(Math.floor(vaultUsd * 1e6));
-  if (total > vaultMicro && total > 0n) payouts = payouts.map(([p, a]) => [p, (a * vaultMicro) / total] as [number, bigint]);
+  if (!r.pending) {
+    advanceLive(r, 1);
+    const w = windowForRound(r.round);
+    const { entries } = entriesFor({ ...r, phase: "ended" });
+    const ctrl = controller();
+    const alloc = allocateRoundPool(buildBoards(entries, w.kind === "ucl"), ctrl.roundPool);
+    let payouts = Object.entries(alloc.playerPayouts)
+      .filter(([, usd]) => usd > 0)
+      .map(([id, usd]) => [S.ids[id]!, BigInt(Math.floor(usd * 1e6))] as [number, bigint])
+      .filter(([, a]) => a > 0n);
+    const total = payouts.reduce((a, [, x]) => a + x, 0n);
+    const vaultMicro = BigInt(Math.floor(vaultUsd * 1e6));
+    if (total > vaultMicro && total > 0n) payouts = payouts.map(([p, a]) => [p, (a * vaultMicro) / total] as [number, bigint]);
+    const bestRank: Record<string, number> = {};
+    for (const b of alloc.boards) for (const x of b.winners) bestRank[x.playerId] = Math.min(bestRank[x.playerId] ?? 99, x.rank);
+    const perPlayer: OracleResult["perPlayer"] = {};
+    for (const e of entries) {
+      if (e.minutes <= 0) continue;
+      const display = displayScore(e.points);
+      perPlayer[e.playerId] = { points: e.points, display, bestRank: bestRank[e.playerId] ?? null };
+      const f = (S.form[e.playerId] ??= seedForm(e.playerId));
+      f.push({ label: `R${r.round}`, round: r.round, score: display, rank: bestRank[e.playerId] ?? 99 });
+      if (f.length > 16) f.splice(0, f.length - 16);
+    }
+    if (alloc.allocated > 0) {
+      S.payHistory = pushPayHistory(S.payHistory, alloc.allocated);
+      S.prevBps = ctrl.bps;
+    }
+    r.pending = {
+      payouts: payouts.map(([p, a]) => [p, a.toString()]),
+      result: {
+        round: r.round,
+        windowLabel: `Round ${r.round} · ${dayLabel(r.kickoffAt)} ${new Date(r.kickoffAt).toISOString().slice(11, 16)} UTC`,
+        kind: w.kind,
+        settledAt: Date.now(),
+        pool: alloc.allocated,
+        bps: ctrl.bps,
+        effectiveRate: vaultUsd > 0 ? alloc.allocated / vaultUsd : 0,
+        boards: boardViews(alloc),
+        payouts: Object.fromEntries(Object.entries(alloc.playerPayouts).filter(([, v]) => v > 0)),
+        perPlayer,
+      },
+    };
+    store.flushNow(); // computed
+  }
+  const { payouts, result } = r.pending;
+  let resultSeq: number | null = null;
   try {
-    await node.admin(ADMIN, { RoundResult: { round: r.round, payouts } });
+    resultSeq = (await node.admin(ADMIN, { RoundResult: { round: r.round, payouts: payouts.map(([p, a]) => [p, BigInt(a)] as [number, bigint]) } })).seq;
   } catch (e: any) {
     if (e.code !== "BadRound") throw e; // BadRound: already applied by an earlier attempt
   }
+  // sent → recorded: the latest results for the app, and the permanent row for Neon.
   r.resultSent = true;
-  const bestRank: Record<string, number> = {};
-  for (const b of alloc.boards) for (const x of b.winners) bestRank[x.playerId] = Math.min(bestRank[x.playerId] ?? 99, x.rank);
-  const perPlayer: OracleResult["perPlayer"] = {};
-  for (const e of entries) {
-    if (e.minutes <= 0) continue;
-    const display = displayScore(e.points);
-    perPlayer[e.playerId] = { points: e.points, display, bestRank: bestRank[e.playerId] ?? null };
-    const f = (S.form[e.playerId] ??= seedForm(e.playerId));
-    f.push({ label: `R${r.round}`, round: r.round, score: display, rank: bestRank[e.playerId] ?? 99 });
-    if (f.length > 16) f.splice(0, f.length - 16);
-  }
-  if (alloc.allocated > 0) {
-    S.payHistory = pushPayHistory(S.payHistory, alloc.allocated);
-    S.prevBps = ctrl.bps;
-  }
-  S.results.unshift({
-    round: r.round,
-    windowLabel: `Round ${r.round} · ${dayLabel(r.kickoffAt)} ${new Date(r.kickoffAt).toISOString().slice(11, 16)} UTC`,
-    kind: w.kind,
-    settledAt: Date.now(),
-    pool: alloc.allocated,
-    bps: ctrl.bps,
-    effectiveRate: vaultUsd > 0 ? alloc.allocated / vaultUsd : 0,
-    boards: boardViews(alloc),
-    payouts: Object.fromEntries(Object.entries(alloc.playerPayouts).filter(([, v]) => v > 0)),
-    perPlayer,
-  });
+  r.pending = null;
+  S.results.unshift(result);
   S.results = S.results.slice(0, 40);
-  store.touch();
-  log(`round ${r.round} settled: $${alloc.allocated.toFixed(2)} to ${payouts.length} players`);
-  broadcast({ type: "settled", round: r.round, pool: alloc.allocated });
+  S.outbox.push({
+    kind: "round",
+    round: result.round,
+    roundKind: result.kind === "ucl" ? 1 : 0,
+    windowLabel: result.windowLabel,
+    settledAt: result.settledAt,
+    pool: String(Math.round(result.pool * 1e6)),
+    bps: result.bps,
+    resultSeq,
+    boards: { boards: result.boards, payouts: result.payouts, perPlayer: result.perPlayer, effectiveRate: result.effectiveRate },
+  });
+  store.flushNow();
+  log(`round ${r.round} settled: $${result.pool.toFixed(2)} to ${payouts.length} players`);
+  broadcast({ type: "settled", round: r.round, pool: result.pool });
 }
 
 let busy = false;
@@ -582,7 +611,7 @@ async function faucet(req: Request): Promise<Response> {
   rec.times = rec.times.filter((t) => t > day);
   if (rec.times.length >= FAUCET_MAX_PER_DAY) return json({ error: `Faucet limit reached: ${FAUCET_MAX_PER_DAY} a day. Try again tomorrow.` }, 429);
   rec.times.push(Date.now());
-  store.touch();
+  store.flushNow(); // counted before minting, so a crash can't hand out an extra one
   try {
     const info = await node.info();
     const signature = await mintTo(info.usdcMint, address, BigInt(FAUCET_USDC) * 1_000_000n);
@@ -590,15 +619,35 @@ async function faucet(req: Request): Promise<Response> {
     store.touch();
     return json({ signature, amount: FAUCET_USDC });
   } catch (e: any) {
-    rec.times.pop();
+    // "Not confirmed in time" may still land, so it keeps the use; any other failure gives it back.
+    if (!/not confirmed/.test(e.message ?? "")) {
+      rec.times.pop();
+      store.touch();
+    }
     log(`faucet: ${e.message}`);
     return json({ error: "The faucet couldn't send right now. Try again in a minute." }, 502);
   }
 }
 
+const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+function pubkeyHex(address: string): string | null {
+  try {
+    const b = getAddressEncoder().encode(address as Address);
+    return b.length === 32 ? Buffer.from(b).toString("hex") : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sign-in: record the user (gate answers and wallet). The wallet comes only from Privy's linked
+ * accounts, never from the request alone. Answers once the row is in the fsynced outbox.
+ */
 async function profile(req: Request): Promise<Response> {
   const body = (await req.json().catch(() => ({}))) as { country?: string; acceptedTerms?: boolean; address?: string };
-  let who = `addr:${body.address ?? ""}`;
+  const address = String(body.address ?? "");
+  let who = `addr:${address}`;
+  let wallet: string | null = B58.test(address) ? address : null;
   // Privy users are identified by their login; test wallets (open-faucet mode) by their address.
   if (privyConfigured() && !OPEN_FAUCET) {
     try {
@@ -606,9 +655,13 @@ async function profile(req: Request): Promise<Response> {
     } catch {
       return json({ error: "Sign in again." }, 401);
     }
+    const linked = await solanaWallets(who).catch(() => [] as string[]);
+    wallet = linked.includes(address) ? address : (linked[0] ?? null);
   }
-  S.profiles[who] = { country: String(body.country ?? ""), acceptedTerms: !!body.acceptedTerms, address: String(body.address ?? ""), at: Date.now() };
-  store.touch();
+  const country = /^[A-Za-z]{2}$/.test(String(body.country ?? "")) ? String(body.country).toUpperCase() : null;
+  const now = Date.now();
+  S.outbox.push({ kind: "user", did: who, pubkey: wallet ? pubkeyHex(wallet) : null, status: body.acceptedTerms && country ? 1 : 0, country, termsVersion: body.acceptedTerms ? 1 : null, termsAt: body.acceptedTerms ? now : null, loginAt: now });
+  store.flushNow();
   return json({ ok: true });
 }
 
@@ -625,7 +678,7 @@ Bun.serve({
     try {
       switch (url.pathname) {
         case "/v1/health":
-          return json({ ok: true, round: S.round?.round ?? null, phase: S.round?.phase ?? null, listed: Object.keys(S.listedAt).length, openFaucet: OPEN_FAUCET });
+          return json({ ok: true, round: S.round?.round ?? null, phase: S.round?.phase ?? null, listed: Object.keys(S.listedAt).length, openFaucet: OPEN_FAUCET, neon: { ...neonStatus, outbox: S.outbox.length } });
         case "/v1/players":
           return json({ ids: S.ids, players: playersView() });
         case "/v1/round":
@@ -690,6 +743,7 @@ planListings();
 log(`listening on http://127.0.0.1:${PORT} · rounds: ${OPEN_S}s open, ${LIVE_S}s live, ${FREEZE_S}s freeze · faucet ${OPEN_FAUCET ? "open (no Privy check)" : "Privy-verified"}`);
 await tick();
 setInterval(() => void tick(), 1_000);
+startFlusher(store);
 process.on("SIGINT", () => {
   store.flush();
   process.exit(0);

@@ -1480,8 +1480,14 @@ export class ApiProtocolClient implements ProtocolClient {
     this.seenSeq = 0;
     this.emit({ type: "session" });
     void (async () => {
-      const token = (await this.accessToken?.()) ?? null;
-      await fetch(`${this.oracle}/v1/profile`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ country: input.country, acceptedTerms: input.acceptedTerms, address }) }).catch(() => {});
+      // Record the sign-in (gate answers) until the oracle confirms it's saved; a dropped request
+      // would otherwise lose the user's terms acceptance. Runs in the background: never blocks sign-in.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const token = (await this.accessToken?.()) ?? null;
+        const r = await fetch(`${this.oracle}/v1/profile`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ country: input.country, acceptedTerms: input.acceptedTerms, address }) }).catch(() => null);
+        if (r?.ok || r?.status === 401) break; // saved, or signed out meanwhile
+        await new Promise((res) => setTimeout(res, 1_000 * 2 ** attempt));
+      }
       // First visit: start them with test USDC (the mock's sign-in gift), unless they already have funds.
       const u = await this.node.get<UserView>(`/v1/view/users/${address}`).catch(() => null);
       if (u && u.deposits === 0 && u.free === 0) await this.faucet().catch(() => {});
