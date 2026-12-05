@@ -272,6 +272,8 @@ export interface ApiClientOptions {
   oracle: string;
   /** No Privy: use a test key kept in this browser. */
   burner: boolean;
+  /** Read-only replicas in other regions; reads and the live stream use the fastest (`replica.rs`). */
+  readers?: string[];
 }
 
 export class ApiProtocolClient implements ProtocolClient {
@@ -361,10 +363,70 @@ export class ApiProtocolClient implements ProtocolClient {
     if (this.running) return;
     this.running = true;
     const gen = this.gen;
-    this.connect(`${this.opts.node.replace(/^http/, "ws")}/v1/view/stream`, (m) => this.onNodeEvent(m), gen);
+    // The live stream comes from wherever reads go: the nearest replica once one is picked.
+    void this.pickReader().finally(() => this.connect(() => `${this.node.readUrl.replace(/^http/, "ws")}/v1/view/stream`, (m) => this.onNodeEvent(m), gen));
     this.connect(`${this.oracle.replace(/^http/, "ws")}/v1/stream`, (m) => this.onOracleEvent(m), gen);
     // Back from a hidden tab: prices and rounds moved on while we weren't listening.
     if (this.stoppedOnce) this.emit({ type: "session" });
+  }
+
+  private readerPick: Promise<void> | null = null;
+  private readerAt = 0;
+  /** Sockets closed on purpose to move to another node: they reconnect without a notice. */
+  private moving = new WeakSet<WebSocket>();
+
+  /**
+   * Read from the fastest node: each replica (and the primary) answers `/v1/view/head` twice, the
+   * second timed on a warm connection. A replica only takes reads if it's clearly faster and
+   * current (a replica behind the primary answers 503). Re-checked every 10 minutes, and a minute
+   * after a replica fails.
+   */
+  private pickReader(): Promise<void> {
+    const replicas = this.opts.readers ?? [];
+    if (!replicas.length || typeof fetch === "undefined") return Promise.resolve();
+    if (this.readerPick && Date.now() - this.readerAt < 10 * 60_000) return this.readerPick;
+    this.readerAt = Date.now();
+    this.node.onReaderDown = () => {
+      // Reads already went back to the primary; move the stream too, and look again in a minute.
+      this.readerAt = Date.now() - 9 * 60_000;
+      this.restream();
+    };
+    const probe = async (u: string): Promise<number> => {
+      try {
+        await fetch(`${u}/v1/view/head`, { signal: AbortSignal.timeout(2_000) });
+        const t = performance.now();
+        const r = await fetch(`${u}/v1/view/head`, { signal: AbortSignal.timeout(2_000) });
+        return r.ok ? performance.now() - t : Infinity;
+      } catch {
+        return Infinity;
+      }
+    };
+    const before = this.node.readUrl;
+    this.readerPick = (async () => {
+      const all = [this.opts.node, ...replicas];
+      const ms = await Promise.all(all.map(probe));
+      let best = 0;
+      ms.forEach((t, i) => {
+        if (t < ms[best]!) best = i;
+      });
+      // Writes go to the primary anyway: a replica has to save real time to be worth it.
+      this.node.setReader(best > 0 && ms[best]! + 25 < ms[0]! ? all[best]! : null);
+      if (typeof window !== "undefined") (window as unknown as { __scoreReader?: unknown }).__scoreReader = { url: this.node.readUrl, ms: Object.fromEntries(all.map((u, i) => [u, Math.round(ms[i]!)])) };
+      if (this.node.readUrl !== before) this.restream();
+    })();
+    return this.readerPick;
+  }
+
+  /** Reconnect the node stream to wherever reads go now (quietly: it's a move, not a drop). */
+  private restream(): void {
+    const node = this.opts.node.replace(/^http/, "ws");
+    const oracle = this.oracle.replace(/^http/, "ws");
+    for (const s of this.sockets) {
+      if (s.url.startsWith(oracle)) continue;
+      if (s.url.startsWith(node) && this.node.readUrl === this.opts.node) continue;
+      this.moving.add(s);
+      s.close();
+    }
   }
 
   stop(): void {
@@ -375,8 +437,9 @@ export class ApiProtocolClient implements ProtocolClient {
     for (const s of this.sockets.splice(0)) s.close();
   }
 
-  private connect(url: string, onMsg: (m: any) => void, gen: number, attempt = 0): void {
+  private connect(target: string | (() => string), onMsg: (m: any) => void, gen: number, attempt = 0): void {
     if (!this.running || gen !== this.gen || typeof WebSocket === "undefined") return;
+    const url = typeof target === "string" ? target : target();
     const ws = new WebSocket(url);
     this.sockets.push(ws);
     let opened = false;
@@ -400,11 +463,17 @@ export class ApiProtocolClient implements ProtocolClient {
     ws.onclose = () => {
       this.sockets = this.sockets.filter((s) => s !== ws);
       if (!this.running || gen !== this.gen) return;
+      if (this.moving.has(ws)) {
+        // Moved to another node: reconnect now, and refetch what may have changed in between.
+        this.connect(target, onMsg, gen, 0);
+        this.emit({ type: "session" });
+        return;
+      }
       // Say "reconnecting" only when a stream we had actually been reading drops. A socket that
       // never opened (a slow first connect, a devnet blip) retries quietly: the app still reads
       // everything over HTTP, so a notice then is noise, not news.
       if (opened) this.emit({ type: "connection", online: false });
-      setTimeout(() => this.connect(url, onMsg, gen, attempt + 1), Math.min(10_000, 500 * 2 ** Math.min(attempt, 5)));
+      setTimeout(() => this.connect(target, onMsg, gen, attempt + 1), Math.min(10_000, 500 * 2 ** Math.min(attempt, 5)));
     };
   }
 

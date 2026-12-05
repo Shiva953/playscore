@@ -97,6 +97,7 @@ pub struct App {
     pub watch: Arc<Mutex<WatchStatus>>,
     pub batches: Arc<Mutex<BatchStatus>>,
     pub archive: crate::archiver::Archive,
+    pub paths: crate::core::Paths,
     pub relay: Arc<Mutex<RelayStatus>>,
     pub views: crate::views::Shared,
     /// When each user last had the relayer fund a recipient's token account (wallet sends).
@@ -119,6 +120,38 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/relay", post(relay))
         .route("/v1/admin/cmd", post(admin))
         .route("/v1/stream", get(stream))
+        .route("/v1/log/stream", get(crate::replica::log_stream))
+        .merge(read_routes())
+        .route("/v1/blockhash", get(blockhash))
+        .route("/v1/wallet/{pk}", get(wallet))
+        .route("/v1/tx/{sig}", get(tx_status))
+        .layer(cors())
+        .with_state(app)
+}
+
+/// What the read routes need: the read model and its event channel. The primary and a read-only
+/// replica (`replica.rs`) serve these from the same code.
+#[derive(Clone)]
+pub struct Reads {
+    pub views: crate::views::Shared,
+    pub events: tokio::sync::broadcast::Sender<Value>,
+}
+
+impl axum::extract::FromRef<Arc<App>> for Reads {
+    fn from_ref(a: &Arc<App>) -> Reads {
+        Reads { views: a.views.clone(), events: a.view_events.clone() }
+    }
+}
+
+type R = State<Reads>;
+
+/// Prices, markets, trades, portfolios, quotes and the live stream: everything a replica can serve.
+pub fn read_routes<St>() -> Router<St>
+where
+    Reads: axum::extract::FromRef<St>,
+    St: Clone + Send + Sync + 'static,
+{
+    Router::new()
         .route("/v1/view/head", get(view_head))
         .route("/v1/view/markets", get(view_markets))
         .route("/v1/view/markets/{player}", get(view_market))
@@ -131,11 +164,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/view/results", get(view_results))
         .route("/v1/view/stream", get(view_stream))
         .route("/v1/quote", post(view_quote))
-        .route("/v1/blockhash", get(blockhash))
-        .route("/v1/wallet/{pk}", get(wallet))
-        .route("/v1/tx/{sig}", get(tx_status))
-        .layer(tower_http::cors::CorsLayer::new().allow_origin(tower_http::cors::Any).allow_methods(tower_http::cors::Any).allow_headers(tower_http::cors::Any).max_age(std::time::Duration::from_secs(7200)))
-        .with_state(app)
+}
+
+pub fn cors() -> tower_http::cors::CorsLayer {
+    tower_http::cors::CorsLayer::new().allow_origin(tower_http::cors::Any).allow_methods(tower_http::cors::Any).allow_headers(tower_http::cors::Any).max_age(std::time::Duration::from_secs(7200))
 }
 
 fn err(code: StatusCode, msg: impl ToString) -> Response {
@@ -514,7 +546,7 @@ fn window(range: Option<&str>) -> i64 {
 }
 
 /// Wait until the read model has applied `after` (read-your-writes after a command), up to 2 s.
-async fn caught_up(a: &App, after: Option<u64>) {
+async fn caught_up(a: &Reads, after: Option<u64>) {
     let Some(after) = after else { return };
     for _ in 0..400 {
         if a.views.read().unwrap().seq >= after {
@@ -524,12 +556,12 @@ async fn caught_up(a: &App, after: Option<u64>) {
     }
 }
 
-async fn view_head(State(a): S) -> Json<Value> {
+async fn view_head(State(a): R) -> Json<Value> {
     let v = a.views.read().unwrap();
     Json(json!({"seq": v.seq, "ready": v.ready, "ts": now()}))
 }
 
-async fn view_markets(State(a): S, Query(q): Query<ViewQ>) -> Json<Value> {
+async fn view_markets(State(a): R, Query(q): Query<ViewQ>) -> Json<Value> {
     caught_up(&a, q.after).await;
     let v = a.views.read().unwrap();
     let t = now();
@@ -537,7 +569,7 @@ async fn view_markets(State(a): S, Query(q): Query<ViewQ>) -> Json<Value> {
     Json(json!({"seq": v.seq, "markets": list}))
 }
 
-async fn view_market(State(a): S, Path(p): Path<u32>, Query(q): Query<ViewQ>) -> Response {
+async fn view_market(State(a): R, Path(p): Path<u32>, Query(q): Query<ViewQ>) -> Response {
     caught_up(&a, q.after).await;
     let me = pk_of(&q.user);
     let v = a.views.read().unwrap();
@@ -547,12 +579,12 @@ async fn view_market(State(a): S, Path(p): Path<u32>, Query(q): Query<ViewQ>) ->
     }
 }
 
-async fn view_history(State(a): S, Path(p): Path<u32>, Query(q): Query<ViewQ>) -> Json<Value> {
+async fn view_history(State(a): R, Path(p): Path<u32>, Query(q): Query<ViewQ>) -> Json<Value> {
     let v = a.views.read().unwrap();
     Json(crate::views::history_json(&v, p, window(q.range.as_deref()), now(), q.limit.unwrap_or(240).clamp(10, 1_000)))
 }
 
-async fn view_trades(State(a): S, Query(q): Query<ViewQ>) -> Json<Value> {
+async fn view_trades(State(a): R, Query(q): Query<ViewQ>) -> Json<Value> {
     let me = pk_of(&q.user);
     let v = a.views.read().unwrap();
     let n = q.limit.unwrap_or(30).min(300);
@@ -563,31 +595,31 @@ async fn view_trades(State(a): S, Query(q): Query<ViewQ>) -> Json<Value> {
     Json(json!(list))
 }
 
-async fn view_user(State(a): S, Path(pk): Path<String>, Query(q): Query<ViewQ>) -> Response {
+async fn view_user(State(a): R, Path(pk): Path<String>, Query(q): Query<ViewQ>) -> Response {
     let Ok(pk) = pk.parse::<Pubkey>() else { return err(StatusCode::BAD_REQUEST, "bad pubkey") };
     caught_up(&a, q.after).await;
     let v = a.views.read().unwrap();
     Json(crate::views::user_json(&v, &pk.to_bytes())).into_response()
 }
 
-async fn view_value(State(a): S, Path(pk): Path<String>, Query(q): Query<ViewQ>) -> Response {
+async fn view_value(State(a): R, Path(pk): Path<String>, Query(q): Query<ViewQ>) -> Response {
     let Ok(pk) = pk.parse::<Pubkey>() else { return err(StatusCode::BAD_REQUEST, "bad pubkey") };
     let v = a.views.read().unwrap();
     Json(crate::views::value_json(&v, &pk.to_bytes(), window(q.range.as_deref()), now())).into_response()
 }
 
-async fn view_stats(State(a): S) -> Json<Value> {
+async fn view_stats(State(a): R) -> Json<Value> {
     let v = a.views.read().unwrap();
     Json(crate::views::stats_json(&v, now()))
 }
 
-async fn view_snapshot(State(a): S, Path(round): Path<u32>, Query(q): Query<ViewQ>) -> Json<Value> {
+async fn view_snapshot(State(a): R, Path(round): Path<u32>, Query(q): Query<ViewQ>) -> Json<Value> {
     let me = pk_of(&q.user);
     let v = a.views.read().unwrap();
     Json(crate::views::snapshot_json(&v, round, me.as_ref()))
 }
 
-async fn view_results(State(a): S, Query(q): Query<ViewQ>) -> Json<Value> {
+async fn view_results(State(a): R, Query(q): Query<ViewQ>) -> Json<Value> {
     let me = pk_of(&q.user);
     let v = a.views.read().unwrap();
     Json(crate::views::results_json(&v, q.limit.unwrap_or(10).min(60), me.as_ref()))
@@ -608,7 +640,7 @@ struct QuoteBody {
     fraction: f64,
 }
 
-async fn view_quote(State(a): S, Json(b): Json<QuoteBody>) -> Json<Value> {
+async fn view_quote(State(a): R, Json(b): Json<QuoteBody>) -> Json<Value> {
     // Signed out: a stand-in key (never the protocol's all-zero one).
     let user = pk_of(&b.user).unwrap_or([1u8; 32]);
     let q = crate::views::QuoteIn { kind: b.kind, user, player: b.player, usdc: b.usdc, tokens: b.tokens, position: b.position, fraction: if b.fraction == 0.0 { 1.0 } else { b.fraction } };
@@ -654,8 +686,8 @@ async fn tx_status(State(a): S, Path(sig): Path<String>) -> Response {
     }
 }
 
-async fn view_stream(State(a): S, ws: WebSocketUpgrade) -> Response {
-    let rx = a.view_events.subscribe();
+async fn view_stream(State(a): R, ws: WebSocketUpgrade) -> Response {
+    let rx = a.events.subscribe();
     let seq = a.views.read().unwrap().seq;
     ws.on_upgrade(move |socket| view_pump(socket, rx, seq))
 }

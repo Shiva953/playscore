@@ -1,7 +1,8 @@
 //! score-node: engine + log, API, permit signer, relayer, chain watcher, batch committer and log
 //! archiver in one process. Config: `NEXT_PUBLIC_SOLANA_RPC_DEVNET` or `DEVNET_RPC`, `SCORE_PORT`,
 //! `SCORE_WAL` (its folder holds the log and snapshots), archive settings (see `archiver.rs`); env
-//! or `.env.local`; keys from `.devnet/`. `score-node verify-archive` checks the archived log.
+//! or `.env.local`; keys from `.devnet/`. `score-node verify-archive` checks the archived log;
+//! `score-node replica` runs a read-only copy in another region (see `replica.rs`).
 
 mod api;
 mod archiver;
@@ -11,6 +12,7 @@ mod core;
 mod engine_log;
 mod program;
 mod relayer;
+mod replica;
 mod snapshot;
 #[cfg(test)]
 mod storage_tests;
@@ -49,8 +51,10 @@ fn load_env() {
 #[tokio::main]
 async fn main() -> Result<()> {
     load_env();
-    if std::env::args().nth(1).as_deref() == Some("verify-archive") {
-        return archiver::verify_archive().await;
+    match std::env::args().nth(1).as_deref() {
+        Some("verify-archive") => return archiver::verify_archive().await,
+        Some("replica") => return replica::run().await,
+        _ => {}
     }
     let url = std::env::var("DEVNET_RPC").or_else(|_| std::env::var("NEXT_PUBLIC_SOLANA_RPC_DEVNET")).context("set NEXT_PUBLIC_SOLANA_RPC_DEVNET (Helius devnet URL) in .env.local")?;
     let rpc = Rpc::new(&url);
@@ -189,6 +193,7 @@ async fn main() -> Result<()> {
         watch,
         batches,
         archive,
+        paths: paths.clone(),
         relay: Arc::new(Mutex::new(Default::default())),
         views,
         view_events,

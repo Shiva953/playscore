@@ -106,7 +106,28 @@ export class NodeApi {
   /** One command at a time per user: nonces must reach the engine in order. */
   private queues = new Map<string, Promise<unknown>>();
 
+  /**
+   * A read-only replica close to the user (see `pickReader` in the app client). Reads (`/v1/view/*`,
+   * `/v1/quote`) go there; orders, withdrawals, relays and chain reads always go to `base`.
+   */
+  private readBase: string | null = null;
+  /** Called when the replica failed and reads went back to the primary. */
+  onReaderDown: (() => void) | null = null;
+
   constructor(readonly base: string) {}
+
+  /** Where reads (and the live view stream) go now. */
+  get readUrl(): string {
+    return this.readBase ?? this.base;
+  }
+
+  setReader(url: string | null): void {
+    this.readBase = url && url !== this.base ? url : null;
+  }
+
+  private static isRead(path: string): boolean {
+    return path.startsWith("/v1/view/") || path === "/v1/quote";
+  }
 
   async get<T = any>(path: string): Promise<T> {
     return this.req<T>(path);
@@ -115,12 +136,25 @@ export class NodeApi {
     return this.req<T>(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body, (_, v) => (typeof v === "bigint" ? v.toString() : v)) });
   }
   private async req<T>(path: string, init?: RequestInit): Promise<T> {
+    const replica = NodeApi.isRead(path) ? this.readBase : null;
+    if (replica) {
+      // A replica that's unreachable, behind (503) or misrouted (421) hands the read to the primary.
+      const r = await fetch(`${replica}${path}`, init).catch(() => null);
+      if (r && r.status !== 503 && r.status !== 421 && r.status < 500) return this.parse<T>(r);
+      if (this.readBase === replica) {
+        this.readBase = null;
+        this.onReaderDown?.();
+      }
+    }
     let r: Response;
     try {
       r = await fetch(`${this.base}${path}`, init);
     } catch {
       throw new ApiError("Can't reach the score server. Check your connection and try again.", 0, "NETWORK");
     }
+    return this.parse<T>(r);
+  }
+  private async parse<T>(r: Response): Promise<T> {
     const j = (await r.json().catch(() => ({}))) as any;
     if (!r.ok) {
       const msg = String(j.error ?? `HTTP ${r.status}`);

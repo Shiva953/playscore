@@ -48,7 +48,9 @@ function createClient(): AppClient {
   const oracle = process.env.NEXT_PUBLIC_SCORE_ORACLE;
   if (node && oracle) {
     const burner = !PRIVY_APP_ID || process.env.NEXT_PUBLIC_DEV_BURNER === "1";
-    return new ApiProtocolClient({ node, oracle, burner });
+    // Read-only replicas in other regions (comma-separated); the client reads from the fastest.
+    const readers = (process.env.NEXT_PUBLIC_SCORE_READERS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    return new ApiProtocolClient({ node, oracle, burner, readers });
   }
   return new MockProtocolClient();
 }
