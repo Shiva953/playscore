@@ -32,7 +32,7 @@ Everything lives in the folder of `SCORE_WAL` (`/data/node` in production):
 | `wal/<first seq>.seg` | The log, in 64 MB segments (`SCORE_SEGMENT_MB`). Same frames and hash chain as the old single `wal.log`; concatenated in order they are byte-identical to it. A `wal.log` from before is moved in once (a copy stays as `wal.log.pre-segments`) |
 | `snapshot.bin` | Engine snapshot (`SCSNAP04`: header with seq + head, then `borsh((Sequencer, NodeMeta))`; `NodeMeta` holds the highest permit id). Written by the follower every 5,000 records, or after a minute once 500 have built up, or hourly |
 | `views.bin` | The app read model (`SCVIEW01`), so restarts don't re-index all history. Every 20,000 records, or after 10 minutes once 1,000 have built up, or every 6 hours |
-| `archive.json` | How far the archive goes |
+| `archive.json` | How far the archive goes (checked against the bucket listing at start-up, which wins) |
 
 A snapshot is used only if its checksum matches and the log's record at its seq has its head hash;
 then only the log after it is re-applied (signatures and hashes checked), streamed from the
@@ -46,7 +46,12 @@ things wait for it, so that whatever Solana references can always be rebuilt:
 
 - the batch committer, before `commit_batch` (the cut must be archived; fetched alongside its RPC reads);
 - the relayer, before sending a withdrawal (every logged hold must be archived; the upload starts
-  when the hold is logged, while the user signs).
+  when the hold is logged, while the user signs). After a restart, that means the whole restored log.
+
+An upload that lands without `archive.json` recording it (a crash in between) isn't sent again:
+start-up takes the archive's end from the bucket listing, and a failed upload is retried with the
+same records under the same key. Overlapping chunks, should any exist, hold the same records, so
+restore and `verify-archive` read the one that reaches furthest and skip the rest; only a gap fails.
 
 `ARCHIVE_GATE=soft` (default) waits at most `ARCHIVE_GATE_MS` (2,000) and goes on, and doesn't wait
 at all while uploads are failing; `strict` (mainnet) never goes on without the archive. Old local
@@ -61,6 +66,15 @@ from #1 with every signature and hash checked, and prints the last seq and head 
 Config: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (or `S3_ENDPOINT` +
 `S3_REGION` for any S3), `ARCHIVE_PREFIX` (default `score/`); or `ARCHIVE_DIR` for a local folder
 (tests, the e2e). Unset: archiving is off and nothing waits.
+
+**Batch fingerprint.** The state and exit roots hash the whole state (most of a second at production
+size), so the committer computes them on the follower's copy of the engine at a cut that includes
+everything logged so far, not on the engine thread. It falls back to the engine only if the copy
+can't answer within 8 s. `/v1/engine` reports the last committed fingerprint (`stateRoot`,
+`stateRootAt`) instead of hashing on request.
+
+**Permit ids** come from `/v1/withdraw/prepare` (pass `user` to bind the id to that wallet) and
+`/v1/withdraw` accepts each one once; a made-up, reused or someone else's id gets 409 "prepare again".
 
 **Postgres** (Neon) holds only `users` and `rounds`, written by the oracle through its outbox
 (`services/oracle/db.ts`, `schema.sql`); score-node never connects to it.

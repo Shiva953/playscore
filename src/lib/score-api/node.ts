@@ -316,7 +316,7 @@ export class NodeApi {
   withdraw(signer: ScoreSigner, amount: bigint, opts: { to?: string; createAccount?: boolean; nonce?: bigint } = {}): Promise<{ mode: "instant" | "request"; signature: string }> {
     return this.serial(signer.address, async () => {
       const info = await this.info();
-      const prep = await this.post<{ id: number; expiry: number; page: string; mode: string }>("/v1/withdraw/prepare", { amount: Number(amount) });
+      const prep = await this.post<{ id: number; expiry: number; page: string; mode: string }>("/v1/withdraw/prepare", { amount: Number(amount), user: signer.address });
       const lock: Cmd = { LockWithdraw: { user: addressBytes(signer.address), nonce: opts.nonce ?? (await this.nextNonce(signer.address)), amount, id: BigInt(prep.id), expiry: BigInt(prep.expiry) } };
       const sig = await signer.signMessage(orderMessage(lock));
       const permit = await this.post<{ mode: "instant" | "request"; voucherSig: string }>("/v1/withdraw", { cmd: b64(encodeCmd(lock)), sig: b64(sig) });

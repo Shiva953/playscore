@@ -193,7 +193,7 @@ impl Archive {
 
 // ------------------------------------------------------------------ local state
 
-/// What the archive holds, remembered locally so a restart needn't list the bucket.
+/// What the archive holds, remembered locally (a restart also checks it against the bucket).
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
 struct State {
     target: String,
@@ -201,6 +201,10 @@ struct State {
     chunks: u64,
     engine_snap: u64,
     views_snap: u64,
+    /// A chunk whose upload failed (it may still have landed): retried with the same records, so
+    /// it overwrites itself instead of leaving an overlapping copy.
+    #[serde(skip)]
+    retry: Option<(u64, u64)>,
 }
 
 fn state_path(p: &Paths) -> PathBuf {
@@ -262,24 +266,26 @@ pub fn spawn(archive: Archive, core: Core, paths: Paths) {
 }
 
 /// Find what the archive holds and check it is this machine's log (same hash at its last record).
+/// The bucket listing decides how far the archive goes: an upload can land without `archive.json`
+/// recording it (a crash in between), and starting from the stale number would upload those
+/// records again as an overlapping chunk.
 async fn startup(store: &Store, paths: &Paths, core: &Core) -> Result<State> {
     let target = store.describe();
-    let st = match load_state(paths) {
-        Some(s) if s.target == target => s,
-        _ => {
-            let chunks = list_chunks(store).await?;
-            let archived = chunks.last().map_or(0, |c| c.1);
-            let st = State { target, archived, chunks: chunks.len() as u64, ..Default::default() };
-            save_state(paths, &st)?;
-            st
+    let chunks = list_chunks(store).await?;
+    let listed = chunks.iter().map(|c| c.1).max().unwrap_or(0);
+    let mut st = load_state(paths).filter(|s| s.target == target).unwrap_or_else(|| State { target, ..Default::default() });
+    if st.archived != listed || st.chunks != chunks.len() as u64 {
+        if st.archived > listed {
+            eprintln!("archive: archive.json said #{} but the bucket holds the log up to #{listed}; uploading from there", st.archived);
         }
-    };
+        (st.archived, st.chunks) = (listed, chunks.len() as u64);
+        save_state(paths, &st)?;
+    }
     if st.archived > 0 {
         let durable = core.durable.load(Ordering::Acquire);
         ensure!(st.archived <= durable, "the archive holds the log up to #{} but this machine only has #{durable}: refusing to archive (restore this machine from the archive)", st.archived);
-        let chunks = list_chunks(store).await?;
         let last = chunks.iter().find(|c| c.1 == st.archived).ok_or_else(|| anyhow!("no archived chunk ends at #{}", st.archived))?;
-        let theirs = fetch_chunk(store, last).await?;
+        let theirs = fetch_chunk(store, last, last.0).await?;
         let theirs = theirs.last().ok_or_else(|| anyhow!("empty chunk"))?;
         let log = paths.log.clone();
         let at = st.archived;
@@ -294,12 +300,15 @@ async fn tick(store: &Store, paths: &Paths, core: &Core, archive: &Archive, st: 
     let durable = core.durable.load(Ordering::Acquire);
     archive.0.status.lock().unwrap().durable_seq = durable;
     while st.archived < durable {
-        let (from, log) = (st.archived + 1, paths.log.clone());
+        let from = st.archived + 1;
+        // After a failed upload, send exactly the same records again (same key).
+        let upto = st.retry.filter(|r| r.0 == from).map_or(durable, |r| r.1.min(durable));
+        let log = paths.log.clone();
         let (first, last, body, raw) = tokio::task::spawn_blocking(move || -> Result<(u64, u64, Vec<u8>, usize)> {
             let mut recs = Vec::new();
             for r in SegReader::from(&log, from)? {
                 let r = r?;
-                if r.seq > durable || recs.len() >= CHUNK_RECORDS {
+                if r.seq > upto || recs.len() >= CHUNK_RECORDS {
                     break;
                 }
                 ensure!(r.seq == from + recs.len() as u64, "log jumps to #{} while archiving from #{from}", r.seq);
@@ -311,7 +320,9 @@ async fn tick(store: &Store, paths: &Paths, core: &Core, archive: &Archive, st: 
         })
         .await??;
         let t = Instant::now();
+        st.retry = Some((first, last));
         store.put(&chunk_key(store, first, last), body.clone()).await.with_context(|| format!("upload #{first}-#{last}"))?;
+        st.retry = None;
         st.archived = last;
         st.chunks += 1;
         save_state(paths, st)?;
@@ -401,21 +412,40 @@ async fn list_chunks(store: &Store) -> Result<Vec<(u64, u64, String)>> {
     Ok(out)
 }
 
-async fn fetch_chunk(store: &Store, c: &(u64, u64, String)) -> Result<Vec<Record>> {
+/// Records `from..=c.1` of chunk `c` (`from` ≥ its first record).
+async fn fetch_chunk(store: &Store, c: &(u64, u64, String), from: u64) -> Result<Vec<Record>> {
     let body = store.get(&c.2).await?.ok_or_else(|| anyhow!("{} missing", c.2))?;
-    let recs = decode_all(&zstd::stream::decode_all(&body[..])?)?;
+    let mut recs = decode_all(&zstd::stream::decode_all(&body[..])?)?;
     ensure!(recs.first().map(|r| r.seq) == Some(c.0) && recs.last().map(|r| r.seq) == Some(c.1), "{} doesn't hold #{}-#{}", c.2, c.0, c.1);
+    recs.drain(..(from.saturating_sub(c.0) as usize).min(recs.len()));
     Ok(recs)
 }
 
-/// The archived chunks must be one unbroken run from `from`.
-fn contiguous(chunks: &[(u64, u64, String)], from: u64) -> Result<()> {
-    let mut next = from;
-    for c in chunks {
-        ensure!(c.0 == next, "the archive has a gap or overlap at #{next} ({})", c.2);
-        next = c.1 + 1;
+type Chunk = (u64, u64, String);
+
+/// Which chunks to read, in order, for every archived record from `from` on, and the first record
+/// to take from each. Chunks can overlap (an upload that landed without being recorded, sent again
+/// with more records after a restart): every copy of a record is the same bytes, so the chunk that
+/// reaches furthest is used and the rest are skipped. Fails on a gap. `chunks` must be sorted.
+fn plan(chunks: &[Chunk], from: u64) -> Result<Vec<(u64, &Chunk)>> {
+    let (mut out, mut next, mut i) = (Vec::new(), from, 0);
+    loop {
+        let mut best: Option<&Chunk> = None;
+        while i < chunks.len() && chunks[i].0 <= next {
+            if chunks[i].1 >= next && best.is_none_or(|b| chunks[i].1 > b.1) {
+                best = Some(&chunks[i]);
+            }
+            i += 1;
+        }
+        match best {
+            Some(c) => {
+                out.push((next, c));
+                next = c.1 + 1;
+            }
+            None if i < chunks.len() => bail!("the archive has a gap at #{next} (the next chunk is {})", chunks[i].2),
+            None => return Ok(out),
+        }
     }
-    Ok(())
 }
 
 // ------------------------------------------------------------------ restore
@@ -455,14 +485,13 @@ pub async fn restore_if_empty(archive: &Archive, paths: &Paths, old_wal: &Path) 
     if have_both {
         need_from = st.engine_snap.min(st.views_snap).max(1);
     }
-    let wanted: Vec<_> = chunks.into_iter().filter(|c| c.1 >= need_from).collect();
-    let Some(first) = wanted.first().map(|c| c.0) else { bail!("no archived log after #{need_from}") };
-    contiguous(&wanted, first)?;
-    ensure!(first <= need_from, "the archive's log starts at #{first}, after the snapshots (#{need_from})");
+    ensure!(chunks[0].0 <= need_from, "the archive's log starts at #{}, after the snapshots (#{need_from})", chunks[0].0);
+    let wanted = plan(&chunks, need_from)?;
+    let Some(&(first, _)) = wanted.first() else { bail!("no archived log after #{need_from}") };
     let tmp = paths.log.join("restoring.tmp");
     let mut out = std::fs::File::create(&tmp)?;
-    for c in &wanted {
-        let recs = fetch_chunk(store, c).await?;
+    for (from, c) in &wanted {
+        let recs = fetch_chunk(store, c, *from).await?;
         std::io::Write::write_all(&mut out, &encode_frames(&recs)?)?;
     }
     out.sync_all()?;
@@ -512,14 +541,18 @@ impl Archive {
     pub async fn verify(&self) -> Result<Verified> {
         let store = self.0.store.as_ref().ok_or_else(|| anyhow!("no archive configured (ARCHIVE_DIR or R2_*)"))?;
         let chunks = list_chunks(store).await?;
-        contiguous(&chunks, 1)?;
+        ensure!(chunks.first().is_none_or(|c| c.0 == 1), "the archive's log starts at #{}, not #1", chunks[0].0);
+        let used = plan(&chunks, 1)?;
         let (mut seq, mut meta, mut bytes) = (Sequencer::new(), NodeMeta::default(), 0usize);
-        for c in &chunks {
-            let recs = fetch_chunk(store, c).await?;
+        for (from, c) in &used {
+            let recs = fetch_chunk(store, c, *from).await?;
             bytes += encode_frames(&recs)?.len();
             snapshot::apply_records(&mut seq, &mut meta, recs.into_iter().map(Ok))?;
         }
-        Ok(Verified { seq, meta, chunks: chunks.len(), bytes })
+        if used.len() < chunks.len() {
+            println!("archive: {} overlapping chunk(s) skipped (re-uploads after a crash)", chunks.len() - used.len());
+        }
+        Ok(Verified { seq, meta, chunks: used.len(), bytes })
     }
 }
 
@@ -788,5 +821,72 @@ mod tests {
         assert_eq!(left, vec![5, 6]);
         // Under budget: nothing goes.
         assert_eq!(prune(&dir, u64::MAX, 6, 6).unwrap().0, 0);
+    }
+
+    fn c(a: u64, b: u64) -> Chunk {
+        (a, b, format!("{a}-{b}"))
+    }
+
+    #[test]
+    fn plan_skips_overlaps_and_refuses_gaps() {
+        let firsts = |p: Vec<(u64, &Chunk)>| p.into_iter().map(|(f, c)| (f, c.0, c.1)).collect::<Vec<_>>();
+        assert_eq!(firsts(plan(&[c(1, 3), c(4, 5), c(6, 9)], 1).unwrap()), vec![(1, 1, 3), (4, 4, 5), (6, 6, 9)]);
+        // A re-upload with more records (4-7 after 4-5 landed unrecorded): the longer copy is used.
+        assert_eq!(firsts(plan(&[c(1, 3), c(4, 5), c(4, 7), c(6, 9)], 1).unwrap()), vec![(1, 1, 3), (4, 4, 7), (8, 6, 9)]);
+        // Starting inside a chunk takes only what's needed from it.
+        assert_eq!(firsts(plan(&[c(1, 3), c(4, 9)], 6).unwrap()), vec![(6, 4, 9)]);
+        assert!(plan(&[c(1, 3), c(5, 9)], 1).is_err());
+        assert!(plan(&[c(1, 3)], 1).unwrap().len() == 1 && plan(&[], 1).unwrap().is_empty());
+    }
+
+    /// The crash the invariant audit found: a chunk lands but `archive.json` isn't updated. The
+    /// restart must carry on after it (not upload an overlapping copy), and an overlapping copy
+    /// that exists anyway must not break verify or restore.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unrecorded_upload_leaves_the_archive_whole() {
+        use score_engine::Cmd;
+        let dir = std::env::temp_dir().join(format!("score-overlap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let wal = dir.join("a/wal.log");
+        let paths = Paths::from_wal(&wal);
+        let (core, _) = Core::start(&paths, &wal).unwrap();
+        let archive = Archive::in_dir(&dir.join("archive"));
+        let store = archive.0.store.as_ref().unwrap();
+        let more = |k: usize| {
+            let core = core.clone();
+            async move {
+                for _ in 0..k {
+                    core.submit(Cmd::SetPaused { paused: false }, None).await.unwrap();
+                }
+            }
+        };
+        let (mut e, mut v) = (None, None);
+        more(3).await;
+        let mut st = startup(store, &paths, &core).await.unwrap();
+        tick(store, &paths, &core, &archive, &mut st, &mut e, &mut v).await.unwrap();
+        let recorded = load_state(&paths).unwrap();
+        assert_eq!(recorded.archived, 3);
+        more(2).await;
+        tick(store, &paths, &core, &archive, &mut st, &mut e, &mut v).await.unwrap(); // #4-5 lands…
+        save_state(&paths, &recorded).unwrap(); // …and the crash loses the record of it
+        more(2).await;
+        let mut st = startup(store, &paths, &core).await.unwrap();
+        assert_eq!(st.archived, 5, "the bucket listing wins over a stale archive.json");
+        tick(store, &paths, &core, &archive, &mut st, &mut e, &mut v).await.unwrap();
+        let spans = |l: Vec<Chunk>| l.into_iter().map(|c| (c.0, c.1)).collect::<Vec<_>>();
+        assert_eq!(spans(list_chunks(store).await.unwrap()), vec![(1, 3), (4, 5), (6, 7)]);
+
+        // An overlapping copy (what the old code uploaded): verify and restore still work.
+        let recs: Vec<Record> = SegReader::from(&paths.log, 4).unwrap().map(|r| r.unwrap()).collect();
+        store.put(&chunk_key(store, 4, 7), zstd::bulk::compress(&encode_frames(&recs).unwrap(), 3).unwrap()).await.unwrap();
+        let head = core.read(|s| (s.seq, s.head)).await;
+        let v = archive.verify().await.unwrap();
+        assert_eq!((v.seq.seq, v.seq.head), head);
+        let wal_b = dir.join("b/wal.log");
+        let paths_b = Paths::from_wal(&wal_b);
+        assert!(restore_if_empty(&archive, &paths_b, &wal_b).await.unwrap());
+        let (_, rec) = Core::start(&paths_b, &wal_b).unwrap();
+        assert_eq!((rec.records as u64, rec.head), head);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

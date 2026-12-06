@@ -43,7 +43,16 @@ pub struct ChainCache {
     pub held_instant: u64,
     #[serde(skip)]
     pub instant: BTreeMap<u64, Held>,
+    /// Permit ids handed out by `/v1/withdraw/prepare` and not used yet (when, and for whom if the
+    /// caller said). A hold must use one of these, once: an id the client picks itself could be one
+    /// already paid (the program refuses the permit) or another user's in flight.
+    #[serde(skip)]
+    pub issued: BTreeMap<u64, (i64, Option<UserId>)>,
 }
+
+/// An unused permit id is forgotten after this long (prepare's permits expire within 10 minutes).
+const ISSUED_TTL: i64 = 900;
+const MAX_ISSUED: usize = 50_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Held {
@@ -67,6 +76,25 @@ impl ChainCache {
     pub fn release(&mut self, id: u64) {
         if let Some(h) = self.instant.remove(&id) {
             self.held_instant -= h.amount;
+        }
+    }
+    /// Remember a permit id handed out at `t` (ids only grow, so the oldest come first).
+    pub fn issue(&mut self, id: u64, t: i64, user: Option<UserId>) {
+        while let Some((_, (at, _))) = self.issued.first_key_value() {
+            if t - *at < ISSUED_TTL && self.issued.len() < MAX_ISSUED {
+                break;
+            }
+            self.issued.pop_first();
+        }
+        self.issued.insert(id, (t, user));
+    }
+    /// Use up a handed-out permit id for `user`. False if it wasn't handed out, was used already,
+    /// or was handed out to someone else.
+    pub fn take_issued(&mut self, id: u64, user: &UserId) -> bool {
+        match self.issued.get(&id) {
+            Some((_, Some(u))) if u != user => false,
+            Some(_) => self.issued.remove(&id).is_some(),
+            None => false,
         }
     }
 }
@@ -209,22 +237,29 @@ async fn info(State(a): S) -> Json<Value> {
 }
 
 async fn engine(State(a): S) -> Json<Value> {
-    Json(
-        a.core
-            .read(|s| {
-                let e = &s.engine;
-                json!({
-                    "applied": e.applied(), "head": hex(&s.head), "deposits": e.deposits(), "payouts": e.payouts(),
-                    "custody": e.custody(), "vault": e.vault(), "treasury": e.treasury(), "reserved": e.reserved(),
-                    "claimable": e.claimable(), "finalizedCut": e.finalized_cut(), "paused": e.paused(),
-                    "stateRoot": hex(&score_engine::state_root::state_root(e)),
-                    "locks": e.locks().count(),
-                    "lastSnapshot": e.rounds().0, "lastResult": e.rounds().1,
-                    "players": e.markets().map(|(p, _)| *p).collect::<Vec<_>>(),
-                })
+    // The fingerprint is the last committed one (and where it was cut): hashing the whole state
+    // here would hold up trading on every call of a public endpoint.
+    let (root, at) = {
+        let b = a.batches.lock().await;
+        (b.last_state_root.clone(), b.last_cut)
+    };
+    let mut v = a
+        .core
+        .read(|s| {
+            let e = &s.engine;
+            json!({
+                "applied": e.applied(), "head": hex(&s.head), "deposits": e.deposits(), "payouts": e.payouts(),
+                "custody": e.custody(), "vault": e.vault(), "treasury": e.treasury(), "reserved": e.reserved(),
+                "claimable": e.claimable(), "finalizedCut": e.finalized_cut(), "paused": e.paused(),
+                "locks": e.locks().count(),
+                "lastSnapshot": e.rounds().0, "lastResult": e.rounds().1,
+                "players": e.markets().map(|(p, _)| *p).collect::<Vec<_>>(),
             })
-            .await,
-    )
+        })
+        .await;
+    v["stateRoot"] = json!(root);
+    v["stateRootAt"] = json!(at);
+    Json(v)
 }
 
 async fn status(State(a): S) -> Json<Value> {
@@ -318,6 +353,9 @@ async fn cmd(State(a): S, Json(body): Json<Signed>) -> Response {
 #[derive(Deserialize)]
 struct Prepare {
     amount: u64,
+    /// The withdrawing wallet (base58): when given, only it can use the permit id.
+    #[serde(default)]
+    user: Option<String>,
 }
 
 /// Refuse withdrawals up front when the program would refuse them (no hold, nothing stuck).
@@ -335,11 +373,17 @@ async fn prepare(State(a): S, Json(p): Json<Prepare>) -> Response {
     if let Some(r) = withdrawals_closed(&a) {
         return r;
     }
-    let (instant, ttl) = {
-        let c = a.chain.lock().await;
-        (c.fits_instant(p.amount), c.voucher_max_ttl)
+    let user = match p.user.as_deref().map(|u| u.parse::<Pubkey>()) {
+        None => None,
+        Some(Ok(pk)) => Some(pk.to_bytes()),
+        Some(Err(_)) => return err(StatusCode::BAD_REQUEST, "user must be a base58 address"),
     };
     let id = a.next_voucher.fetch_add(1, Ordering::SeqCst);
+    let (instant, ttl) = {
+        let mut c = a.chain.lock().await;
+        c.issue(id, now(), user);
+        (c.fits_instant(p.amount), c.voucher_max_ttl)
+    };
     let ttl = ttl.clamp(60, 600);
     // `mode` here is a hint; the one returned by /v1/withdraw is what counts.
     Json(json!({"id": id, "expiry": now() + (ttl - 30).max(30), "mode": if instant {"instant"} else {"request"}, "page": program::page_address(id).to_string()})).into_response()
@@ -360,6 +404,9 @@ async fn withdraw(State(a): S, Json(body): Json<Signed>) -> Response {
         let t = now();
         if expiry <= t + 20 || expiry > t + c.voucher_max_ttl {
             return err(StatusCode::BAD_REQUEST, "expiry outside the allowed window");
+        }
+        if !c.take_issued(id, &user) {
+            return err(StatusCode::CONFLICT, "this permit id wasn't handed out for you by /v1/withdraw/prepare, or was used already: prepare again");
         }
         let instant = c.fits_instant(amount);
         if instant {
@@ -744,5 +791,23 @@ mod tests {
         c.release(1);
         assert_eq!(c.held_instant, 0);
         assert!(c.fits_instant(1_500));
+    }
+
+    #[test]
+    fn permit_ids_are_handed_out_and_used_once() {
+        let mut c = ChainCache::default();
+        let (alice, bob) = ([1u8; 32], [2u8; 32]);
+        assert!(!c.take_issued(7, &alice), "an id the client made up");
+        c.issue(7, 1_000, None);
+        c.issue(8, 1_000, Some(alice));
+        assert!(!c.take_issued(8, &bob), "someone else's id");
+        assert!(c.take_issued(8, &alice));
+        assert!(!c.take_issued(8, &alice), "used already");
+        assert!(c.take_issued(7, &bob), "prepared without a user: whoever signs first");
+        assert!(!c.take_issued(7, &alice));
+        // Forgotten after the TTL.
+        c.issue(9, 1_000, None);
+        c.issue(10, 1_000 + super::ISSUED_TTL, None);
+        assert!(!c.take_issued(9, &alice) && c.take_issued(10, &alice));
     }
 }

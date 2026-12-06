@@ -1,15 +1,16 @@
 //! Background follower: a copy of the engine, on its own low-priority thread, replaying the saved
-//! log stream. Writes restart snapshots, checks every record's hash against the engine's, and with
-//! `SCORE_ENGINE_LOG=1` prints one plain-language line per command. Never touches the trading path.
+//! log stream. Writes restart snapshots, checks every record's hash against the engine's, answers
+//! heavy reads (the batch fingerprint) so they don't stall trading, and with `SCORE_ENGINE_LOG=1`
+//! prints one plain-language line per command. Never touches the trading path.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use score_engine::fixed::px_from_sqrt;
 use score_engine::math::price_micro;
 use score_engine::wal::{Record, Sequencer};
 use score_engine::{Cmd, Engine, Outcome, PlayerId, Side, UserId};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::core::Paths;
 use crate::snapshot::NodeMeta;
@@ -20,68 +21,118 @@ use crate::snapshot::NodeMeta;
 const SNAPSHOT_EVERY: u64 = 5_000;
 const SNAPSHOT_MIN_NEW: u64 = 500;
 
-pub fn spawn(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>, log: bool) {
+type ReadFn = Box<dyn FnOnce(&Sequencer) + Send>;
+
+/// Reads against the follower's copy of the engine.
+#[derive(Clone)]
+pub struct Follower(mpsc::UnboundedSender<(u64, ReadFn)>);
+
+impl Follower {
+    /// Run `f` on the copy once it has applied record `at_least`. `None` if the copy doesn't match
+    /// the engine, or isn't there within `limit` (busy, or rebuilding): the caller falls back to
+    /// the engine itself.
+    pub async fn read<T: Send + 'static>(&self, at_least: u64, limit: Duration, f: impl FnOnce(&Sequencer) -> T + Send + 'static) -> Option<T> {
+        let (reply, rx) = oneshot::channel();
+        self.0
+            .send((
+                at_least,
+                Box::new(move |s| {
+                    let _ = reply.send(f(s));
+                }),
+            ))
+            .ok()?;
+        tokio::time::timeout(limit, rx).await.ok()?.ok()
+    }
+}
+
+pub fn spawn(paths: Paths, rx: broadcast::Receiver<Arc<Record>>, log: bool) -> Follower {
+    let (tx, reads) = mpsc::unbounded_channel();
     std::thread::Builder::new()
         .name("follower".into())
         .spawn(move || {
             lowest_priority();
-            let snap = paths.engine_snap();
-            let (mut rep, mut meta, from) = rebuild_from(&paths);
-            // Don't rewrite the snapshot we just started from.
-            let (mut snapped, mut snapped_at) = (from.unwrap_or(0), Instant::now());
-            let mut healthy = true;
-            if log {
-                println!("engine │ log view on: replaying from #{} (a separate copy of the engine; the trading path is untouched)", rep.seq + 1);
-            }
-            loop {
-                // Snapshot from this copy (only while it matches the engine exactly).
-                let (new, age) = (rep.seq.saturating_sub(snapped), snapped_at.elapsed().as_secs());
-                if healthy && new > 0 && (new >= SNAPSHOT_EVERY || (new >= SNAPSHOT_MIN_NEW && age >= 60) || age >= 3600) {
-                    let t = Instant::now();
-                    match crate::snapshot::save_engine(&snap, &rep, &meta) {
-                        Ok(()) => println!("snapshot: engine state at #{} saved in {} ms (restarts re-apply only what comes after)", rep.seq, t.elapsed().as_millis()),
-                        Err(e) => eprintln!("snapshot: failed: {e}"),
-                    }
-                    (snapped, snapped_at) = (rep.seq, Instant::now());
-                }
-                match rx.blocking_recv() {
-                    Ok(r) => {
-                        if r.seq <= rep.seq {
-                            continue;
-                        }
-                        if r.seq != rep.seq + 1 {
-                            (rep, meta, _) = rebuild_from(&paths);
-                            continue;
-                        }
-                        let before = if log { Some(Before::of(&rep.engine, &r.cmd)) } else { None };
-                        let t = Instant::now();
-                        match rep.submit(r.ts, r.cmd.clone(), r.sig) {
-                            Ok((out, mine)) => {
-                                let us = t.elapsed().as_micros();
-                                meta.see(&r);
-                                if mine.hash != r.hash {
-                                    healthy = false;
-                                    eprintln!("follower: #{} !! REPLAY DIFFERS FROM THE ENGINE (snapshots stopped)", r.seq);
-                                }
-                                if let Some(b) = &before {
-                                    println!("engine │ #{} {} · {us} µs", r.seq, describe(b, &rep.engine, &r.cmd, &out, r.ts));
-                                }
-                            }
-                            Err(e) => {
-                                healthy = false;
-                                eprintln!("follower: #{} !! replay refused a logged command: {e:?} (snapshots stopped)", r.seq);
-                            }
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(n)) => {
-                        eprintln!("follower: skipped {n} records to keep up; catching up from the log file");
-                        (rep, meta, _) = rebuild_from(&paths);
-                    }
-                    Err(broadcast::error::RecvError::Closed) => return,
-                }
-            }
+            let rt = tokio::runtime::Builder::new_current_thread().build().expect("follower runtime");
+            rt.block_on(follow(paths, rx, reads, log));
         })
         .expect("engine log thread");
+    Follower(tx)
+}
+
+async fn follow(paths: Paths, mut rx: broadcast::Receiver<Arc<Record>>, mut reads: mpsc::UnboundedReceiver<(u64, ReadFn)>, log: bool) {
+    let snap = paths.engine_snap();
+    let (mut rep, mut meta, from) = rebuild_from(&paths);
+    // Don't rewrite the snapshot we just started from.
+    let (mut snapped, mut snapped_at) = (from.unwrap_or(0), Instant::now());
+    let mut healthy = true;
+    let mut waiting: Vec<(u64, ReadFn)> = Vec::new();
+    if log {
+        println!("engine │ log view on: replaying from #{} (a separate copy of the engine; the trading path is untouched)", rep.seq + 1);
+    }
+    loop {
+        // Snapshot from this copy (only while it matches the engine exactly).
+        let (new, age) = (rep.seq.saturating_sub(snapped), snapped_at.elapsed().as_secs());
+        if healthy && new > 0 && (new >= SNAPSHOT_EVERY || (new >= SNAPSHOT_MIN_NEW && age >= 60) || age >= 3600) {
+            let t = Instant::now();
+            match crate::snapshot::save_engine(&snap, &rep, &meta) {
+                Ok(()) => println!("snapshot: engine state at #{} saved in {} ms (restarts re-apply only what comes after)", rep.seq, t.elapsed().as_millis()),
+                Err(e) => eprintln!("snapshot: failed: {e}"),
+            }
+            (snapped, snapped_at) = (rep.seq, Instant::now());
+        }
+        // Answer the reads this copy has caught up to (dropped unanswered once it differs).
+        if !healthy {
+            waiting.clear();
+        }
+        let (ready, later): (Vec<_>, Vec<_>) = std::mem::take(&mut waiting).into_iter().partition(|(at, _)| *at <= rep.seq);
+        waiting = later;
+        for (_, f) in ready {
+            f(&rep);
+        }
+        let got = tokio::select! {
+            r = rx.recv() => r,
+            Some(read) = reads.recv() => {
+                if healthy {
+                    waiting.push(read);
+                }
+                continue;
+            }
+        };
+        match got {
+            Ok(r) => {
+                if r.seq <= rep.seq {
+                    continue;
+                }
+                if r.seq != rep.seq + 1 {
+                    (rep, meta, _) = rebuild_from(&paths);
+                    continue;
+                }
+                let before = if log { Some(Before::of(&rep.engine, &r.cmd)) } else { None };
+                let t = Instant::now();
+                match rep.submit(r.ts, r.cmd.clone(), r.sig) {
+                    Ok((out, mine)) => {
+                        let us = t.elapsed().as_micros();
+                        meta.see(&r);
+                        if mine.hash != r.hash {
+                            healthy = false;
+                            eprintln!("follower: #{} !! REPLAY DIFFERS FROM THE ENGINE (snapshots stopped)", r.seq);
+                        }
+                        if let Some(b) = &before {
+                            println!("engine │ #{} {} · {us} µs", r.seq, describe(b, &rep.engine, &r.cmd, &out, r.ts));
+                        }
+                    }
+                    Err(e) => {
+                        healthy = false;
+                        eprintln!("follower: #{} !! replay refused a logged command: {e:?} (snapshots stopped)", r.seq);
+                    }
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                eprintln!("follower: skipped {n} records to keep up; catching up from the log file");
+                (rep, meta, _) = rebuild_from(&paths);
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
 }
 
 /// The latest snapshot plus the log after it. The third value is the snapshot's seq when nothing

@@ -78,6 +78,9 @@ async fn main() -> Result<()> {
     let t0 = std::time::Instant::now();
     let (core, rec) = core::Core::start(&paths, &wal)?;
     archiver::check_not_behind(&archive, rec.records as u64).await?;
+    // Holds logged before this restart may still be relayed: withdrawals wait for the archive to
+    // reach at least the restored log, as they do for holds placed from now on.
+    archive.note_lock(rec.records as u64);
     let how = match rec.snapshot {
         Some(s) => format!(" (from the snapshot at #{s}, then re-applied {} with signatures checked)", rec.replayed),
         None => " (whole log, signatures checked)".into(),
@@ -92,8 +95,8 @@ async fn main() -> Result<()> {
     let paused = Arc::new(AtomicU8::new(0));
 
     watcher::spawn(core.clone(), rpc.clone(), addrs, trigger.clone(), exit.clone(), watch.clone());
-    committer::spawn(core.clone(), rpc.clone(), addrs, operator.clone(), trigger.clone(), exit.clone(), batches.clone(), archive.clone());
-    engine_log::spawn(paths.clone(), core.records.subscribe(), std::env::var("SCORE_ENGINE_LOG").is_ok_and(|v| v == "1"));
+    let follower = engine_log::spawn(paths.clone(), core.records.subscribe(), std::env::var("SCORE_ENGINE_LOG").is_ok_and(|v| v == "1"));
+    committer::spawn(core.clone(), follower, rpc.clone(), addrs, operator.clone(), trigger.clone(), exit.clone(), batches.clone(), archive.clone());
     let (views, view_events) = views::spawn(paths.clone(), core.records.subscribe());
     archiver::spawn(archive.clone(), core.clone(), paths.clone());
 

@@ -2,6 +2,11 @@
 //! Posts the engine's snapshot with `commit_batch`, waits for FINALIZED, then sends `BatchFinalized`
 //! and settles payable requests. Forced requests are answered with `serve_forced` inside the batch
 //! transaction when they fit, otherwise right after it.
+//!
+//! The fingerprint (state and exit roots) hashes the whole state, which takes most of a second on
+//! a large one. It's computed on the follower's copy of the engine (the same log replayed, so the
+//! same state at the same cut), not on the engine thread, where every trade would wait behind it.
+//! Only when the copy can't answer (rebuilding, or found to differ) does the engine compute it.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +22,7 @@ use tokio::sync::{Mutex, Notify};
 
 use crate::chain::{Rpc, FINALIZED};
 use crate::core::Core;
+use crate::engine_log::Follower;
 use crate::program::{self, Addrs};
 
 const TX_LIMIT: usize = 1232;
@@ -60,8 +66,38 @@ struct Serve {
     amount: u64,
 }
 
+fn snap_of(s: &score_engine::wal::Sequencer) -> Snap {
+    let e = &s.engine;
+    Snap {
+        cut: e.applied(),
+        head: s.head,
+        state_root: state_root(e),
+        exit_root: exit_root(e).expect("exit table"),
+        deposits: e.deposits(),
+        payouts: e.payouts(),
+        custody: e.custody(),
+        vault: e.vault(),
+        treasury: e.treasury(),
+        requested: e.locks().filter(|(_, l)| l.kind == LockKind::Requested).map(|(id, _)| *id).collect(),
+        forced: e.forced(),
+        forced_holds: e.locks().filter(|(_, l)| l.kind == LockKind::Forced).map(|(id, l)| (id & !program::FORCED_ID_BIT_, l.amount)).collect(),
+    }
+}
+
+/// The state at a cut that includes everything logged so far.
+async fn snapshot(core: &Core, follower: &Follower) -> Snap {
+    let now = core.durable.load(Ordering::Acquire);
+    match follower.read(now, Duration::from_secs(8), snap_of).await {
+        Some(s) => s,
+        None => {
+            println!("batch: the follower's copy isn't available; computing the fingerprint on the engine thread");
+            core.read(snap_of).await
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub fn spawn(core: Core, rpc: Rpc, addrs: Addrs, operator: Arc<Keypair>, trigger: Arc<Notify>, exit: Arc<AtomicBool>, status: Arc<Mutex<BatchStatus>>, archive: crate::archiver::Archive) {
+pub fn spawn(core: Core, follower: Follower, rpc: Rpc, addrs: Addrs, operator: Arc<Keypair>, trigger: Arc<Notify>, exit: Arc<AtomicBool>, status: Arc<Mutex<BatchStatus>>, archive: crate::archiver::Archive) {
     tokio::spawn(async move {
         let mut last_cut = 0u64;
         let mut last_commit = Instant::now() - Duration::from_secs(3600);
@@ -74,25 +110,7 @@ pub fn spawn(core: Core, rpc: Rpc, addrs: Addrs, operator: Arc<Keypair>, trigger
             if exit.load(Ordering::Relaxed) {
                 continue; // exit mode: the program accepts no more batches
             }
-            let snap = core
-                .read(|s| {
-                    let e = &s.engine;
-                    Snap {
-                        cut: e.applied(),
-                        head: s.head,
-                        state_root: state_root(e),
-                        exit_root: exit_root(e).expect("exit table"),
-                        deposits: e.deposits(),
-                        payouts: e.payouts(),
-                        custody: e.custody(),
-                        vault: e.vault(),
-                        treasury: e.treasury(),
-                        requested: e.locks().filter(|(_, l)| l.kind == LockKind::Requested).map(|(id, _)| *id).collect(),
-                        forced: e.forced(),
-                        forced_holds: e.locks().filter(|(_, l)| l.kind == LockKind::Forced).map(|(id, l)| (id & !program::FORCED_ID_BIT_, l.amount)).collect(),
-                    }
-                })
-                .await;
+            let snap = snapshot(&core, &follower).await;
             let idle = snap.cut == last_cut;
             if idle && snap.requested.is_empty() && snap.forced <= served && last_commit.elapsed() < Duration::from_secs(3600) {
                 continue;

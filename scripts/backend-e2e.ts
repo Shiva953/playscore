@@ -24,7 +24,15 @@ import { getSetComputeUnitLimitInstruction, getSetComputeUnitPriceInstruction } 
 import { findAssociatedTokenPda, getCreateAssociatedTokenIdempotentInstructionAsync, getMintToInstruction, TOKEN_PROGRAM_ADDRESS } from "@solana-program/token";
 import { fetchState, getDepositInstruction, getEnterExitModeInstruction, getForceRequestInstruction, getRequestWithdrawalInstruction, getSetPauseInstruction, getWithdrawInstruction } from "../src/generated/score";
 import { encodeCmd, orderMessage, type Cmd } from "../src/lib/score-api/commands";
-import { USDC, cliWallet, has, le64, loadSigner, pda, rpc, send, sleep } from "./lib/devnet";
+import { RPC_URL, USDC, cliWallet, has, le64, loadSigner, pda, rpc, send, sleep } from "./lib/devnet";
+
+// The test starts its own score-node, which commits batches with the operator key. Production runs
+// the same program on devnet, so on a shared cluster that node writes to production's accounts (and
+// can't even work: its log is behind the program's counters). Local validator only, unless asked.
+if (!/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(RPC_URL) && process.env.E2E_SHARED_CLUSTER !== "1") {
+  console.error(`refusing to run: the RPC is ${RPC_URL.replace(/api-key=[^&]+/, "api-key=…")}, not a local validator.\nA local score-node would commit batches to the shared program production uses. Use scripts/dev-stack.sh (DEVNET_RPC=http://127.0.0.1:8899), or E2E_SHARED_CLUSTER=1 on a cluster nothing else uses.`);
+  process.exit(1);
+}
 
 const N_USERS = Number(process.argv[2] ?? 45);
 const NODE = "http://127.0.0.1:8787";
@@ -242,7 +250,7 @@ async function withdraw(u: KeyPairSigner, amount: bigint, label: string) {
   const t0 = performance.now();
   const before = await walletBalance(u.address);
   const tStart = performance.now(); // exclude the balance read above from the timing
-  const prep = await api("/v1/withdraw/prepare", { amount: Number(amount) });
+  const prep = await api("/v1/withdraw/prepare", { amount: Number(amount), user: u.address });
   const lock: Cmd = { LockWithdraw: { user: key(u.address), nonce: await nonce(u), amount, id: BigInt(prep.id), expiry: BigInt(prep.expiry) } };
   const permit = await api("/v1/withdraw", await signed(u, lock));
   // The mode decided when the hold was placed (prepare's is only a hint).
@@ -459,6 +467,22 @@ check("small withdrawals stay instant", modes.every((m) => m === "instant"), mod
 const WHALE_OUT = (await capNow()) + 300n * USDC;
 const bigMode = await withdraw(whale, WHALE_OUT, "large withdrawal (over the cap): click → wallet");
 check("large withdrawal goes through the request path and is paid", bigMode === "request");
+{
+  // Permit ids come from prepare, once each, for the wallet that asked.
+  const [a, b] = [await someone(30n * USDC), await someone(30n * USDC)];
+  const exp = BigInt(Math.floor(Date.now() / 1000) + 300);
+  const hold = async (u: KeyPairSigner, id: bigint) =>
+    api("/v1/withdraw", await signed(u, { LockWithdraw: { user: key(u.address), nonce: await nonce(u), amount: 1n * USDC, id, expiry: exp } })).then(
+      () => "ok",
+      (e: Error) => e.message,
+    );
+  const madeUp = await hold(a, BigInt((await api("/v1/withdraw/prepare", { amount: Number(USDC), user: a.address })).id) + 1_000n);
+  const forB = BigInt((await api("/v1/withdraw/prepare", { amount: Number(USDC), user: b.address })).id);
+  const stolen = await hold(a, forB);
+  const first = await hold(b, forB);
+  const again = await hold(b, forB);
+  check("permit ids: made-up, someone else's and reused ones are refused", /prepare again/.test(madeUp) && /prepare again/.test(stolen) && first === "ok" && /prepare again/.test(again), `${madeUp} · ${stolen} · ${first} · ${again}`);
+}
 
 section("Escape hatch", "a user posts forced requests straight on Solana: no API, no relayer");
 {

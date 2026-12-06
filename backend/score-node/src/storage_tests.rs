@@ -92,6 +92,17 @@ async fn log_snapshots_archive_and_restore_on_a_real_log() {
     assert!(archive.wait(now.0).await);
     until("views follow", || views.read().unwrap().seq == now.0).await;
 
+    // 5b. The batch fingerprint, computed on the follower's copy, is the engine's own, and a
+    //     read waits until the copy has caught up to what it asks for.
+    let follower = crate::engine_log::spawn(paths.clone(), core.records.subscribe(), false);
+    let root = |s: &score_engine::wal::Sequencer| (s.seq, score_engine::state_root::state_root(&s.engine), score_engine::exit::exit_root(&s.engine).unwrap());
+    let from_copy = follower.read(now.0, Duration::from_secs(30), root).await.expect("follower answers");
+    assert_eq!(from_copy, core.read(root).await);
+    core.submit(Cmd::SetPaused { paused: false }, None).await.unwrap();
+    assert_eq!(follower.read(now.0 + 1, Duration::from_secs(30), root).await.expect("follower answers").0, now.0 + 1);
+    let now = core.read(|s| (s.seq, s.head)).await;
+    assert!(archive.wait(now.0).await);
+
     // 6. The read model restarts from views.bin plus only the tail.
     let t = Instant::now();
     let (again, _) = crate::views::spawn(paths.clone(), core.records.subscribe());
@@ -104,9 +115,11 @@ async fn log_snapshots_archive_and_restore_on_a_real_log() {
         assert_eq!((x.tape.len(), x.users.len(), x.markets.len(), x.fees, x.paid_out), (y.tape.len(), y.users.len(), y.markets.len(), y.fees, y.paid_out));
     }
 
-    // 7. The engine restarts from the new snapshot plus the tail.
+    // 7. The engine restarts from the new snapshot (or the follower's later one) plus the tail.
     let r = snapshot::restore(&paths.log, &paths.engine_snap()).unwrap();
-    assert_eq!((r.from, r.replayed, r.seq.head, r.meta.max_voucher_id), (Some(n), 3, now.1, max_voucher));
+    let from = r.from.expect("from a snapshot");
+    assert!(from >= n && r.replayed as u64 == now.0 - from);
+    assert_eq!((r.seq.head, r.meta.max_voucher_id), (now.1, max_voucher));
 
     // 8. Disk lost: a machine with nothing restores from the archive and gets the same head.
     let b = tmp("b");
