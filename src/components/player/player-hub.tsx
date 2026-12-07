@@ -32,9 +32,7 @@ export function PlayerHub({ id }: { id: string }) {
         <EmptyState
           title="Player not found"
           action={
-            <Button asChild variant="secondary" size="sm">
-              <Link href="/trade">Go to trading</Link>
-            </Button>
+            <Button variant="secondary" size="sm" render={<Link href="/trade" />}>Go to trading</Button>
           }
         >
           There&apos;s no player with that ID.
@@ -88,9 +86,7 @@ function TitleRow({ player: p }: { player: PlayerDetail }) {
         <div className="flex items-center gap-3 pt-1">
           <PlayerStepper id={p.id} />
           {p.status === "trading" ? (
-            <Button asChild variant="secondary" size="sm">
-              <Link href={`/trade/${p.id}`}>Open in terminal</Link>
-            </Button>
+            <Button variant="secondary" size="sm" render={<Link href={`/trade/${p.id}`} />}>Open in terminal</Button>
           ) : null}
         </div>
       </div>
@@ -150,15 +146,11 @@ function PlayerStepper({ id }: { id: string }) {
   if (!prev || !next) return null;
   return (
     <div className="flex items-center rounded-full glass ring-1 ring-edge ring-inset" role="group" aria-label="Switch player">
-      <Button asChild variant="ghost" size="icon-sm" aria-label="Previous player">
-        <Link href={`/player/${prev}`} scroll={false}>
-          <ChevronUp aria-hidden="true" />
-        </Link>
+      <Button variant="ghost" size="icon-sm" aria-label="Previous player" render={<Link href={`/player/${prev}`} scroll={false} />}>
+        <ChevronUp aria-hidden="true" />
       </Button>
-      <Button asChild variant="ghost" size="icon-sm" aria-label="Next player">
-        <Link href={`/player/${next}`} scroll={false}>
-          <ChevronDown aria-hidden="true" />
-        </Link>
+      <Button variant="ghost" size="icon-sm" aria-label="Next player" render={<Link href={`/player/${next}`} scroll={false} />}>
+        <ChevronDown aria-hidden="true" />
       </Button>
     </div>
   );

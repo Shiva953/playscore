@@ -136,7 +136,7 @@ function ScoreCalculator() {
         <span className="truncate">
           {EVENT_MATRIX[code].label} <span className="text-soft">×{EVENT_MATRIX[code].points[POSITIONS.indexOf(pos)]}</span>
         </span>
-        <Slider value={[counts[code] ?? 0]} min={0} max={max} step={code === "xgCreated" ? 0.1 : 1} onValueChange={(v) => set(code, v[0] ?? 0)} aria-label={EVENT_MATRIX[code].label} />
+        <Slider value={counts[code] ?? 0} min={0} max={max} step={code === "xgCreated" ? 0.1 : 1} onValueChange={(v) => set(code, v)} aria-label={EVENT_MATRIX[code].label} />
         <span className="num text-right">{counts[code] ?? 0}</span>
       </div>
     );
@@ -150,7 +150,7 @@ function ScoreCalculator() {
         <div className="flex flex-wrap gap-3">
           <div className="flex flex-col gap-1">
             <Label htmlFor="calc-pos">Position</Label>
-            <Select value={pos} onValueChange={(v) => setPos(v as PositionCode)}>
+            <Select value={pos} onValueChange={(v) => setPos(v as PositionCode)} items={POSITIONS.map((p) => ({ value: p, label: p }))}>
               <SelectTrigger id="calc-pos" className="w-28">
                 <SelectValue />
               </SelectTrigger>
@@ -165,7 +165,11 @@ function ScoreCalculator() {
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor="calc-comp">Competition</Label>
-            <Select value={comp} onValueChange={(v) => setComp(v as LeagueCode | "UCL")}>
+            <Select
+              value={comp}
+              onValueChange={(v) => setComp(v as LeagueCode | "UCL")}
+              items={[{ value: "UCL", label: "Champions League ×1.05" }, ...LEAGUES.map((l) => ({ value: l, label: `${LEAGUE_NAMES[l]} ×${COEFFICIENTS[l]}` }))]}
+            >
               <SelectTrigger id="calc-comp" className="w-56">
                 <SelectValue />
               </SelectTrigger>
@@ -182,16 +186,12 @@ function ScoreCalculator() {
         </div>
         <div className="grid grid-cols-[minmax(0,10rem)_1fr_2rem] items-center gap-3 text-sm">
           <span>Minutes <span className="text-soft">×0.012</span></span>
-          <Slider value={[minutes]} min={0} max={90} step={1} onValueChange={(v) => setMinutes(v[0] ?? 0)} aria-label="Minutes" />
+          <Slider value={minutes} min={0} max={90} step={1} onValueChange={setMinutes} aria-label="Minutes" />
           <span className="num text-right">{minutes}</span>
         </div>
         {MAIN_EVENTS.map(row)}
         <Collapsible>
-          <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" className="self-start">
-              More events
-            </Button>
-          </CollapsibleTrigger>
+          <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="self-start" />}>More events</CollapsibleTrigger>
           <CollapsibleContent className="mt-2 flex flex-col gap-3">{EVENT_CODES.filter((c) => !MAIN_EVENTS.includes(c)).map(row)}</CollapsibleContent>
         </Collapsible>
         <div className="flex flex-wrap items-end justify-between gap-2 border-t pt-3">
@@ -384,7 +384,7 @@ function SellTaxSlider() {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <Slider value={[days]} min={0} max={120} step={1} onValueChange={(v) => setDays(v[0] ?? 0)} aria-label="Days held" />
+          <Slider value={days} min={0} max={120} step={1} onValueChange={setDays} aria-label="Days held" />
           <span className="num w-40 text-right text-sm" data-testid="tax-readout">
             {days} days → {formatPct(sellTaxRate(days))}
           </span>

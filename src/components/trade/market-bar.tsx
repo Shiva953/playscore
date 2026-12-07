@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Delta, LiveFigure, PositionBadge, StatusBadge } from "@/components/common/bits";
 import { PlayerAvatar } from "@/components/common/kit";
 import { RollingFigure } from "@/components/common/rolling-figure";
+import { Progress } from "@/components/ui/progress";
 import { formatDateTime, formatPct, formatPrice, formatScore, formatUsd, formatUsdCompact } from "@/lib/format";
 import type { PlayerDetail } from "@/lib/protocol/types";
 import { cn } from "@/lib/utils";
@@ -90,9 +91,7 @@ export function MarketBar({ p, onPrev, onNext, className }: { p: PlayerDetail; o
                   to bond
                 </span>
               </div>
-              <span className="relative h-1.5 overflow-hidden rounded-full bg-raised" role="progressbar" aria-label="Raised toward $25,000" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.bondProgress * 100)}>
-                <span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-brand transition-transform duration-500 ease-out-strong motion-reduce:transition-none" style={{ transform: `scaleX(${Math.min(1, p.bondProgress)})` }} />
-              </span>
+              <Progress value={p.bondProgress * 100} tone="brand" aria-label="Raised toward $25,000" />
             </div>
           </>
         ) : (

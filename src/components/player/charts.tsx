@@ -21,7 +21,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { animate, useReducedMotion } from "motion/react";
 import { VALUE_SPRING } from "@/components/common/animated-number";
 import { S_MAX, priceAt } from "@score/core";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Segment, Segmented } from "@/components/ui/segmented";
+import { cn } from "@/lib/utils";
 import { ErrorState } from "@/components/common/states";
 import { ChartSkeleton } from "@/components/common/skeletons";
 import { formatPct, formatPrice, formatTokensCompact } from "@/lib/format";
@@ -240,28 +241,25 @@ export function RangeControl({
   compact?: boolean;
 }) {
   return (
-    <ToggleGroup
-      type="single"
+    <Segmented<PriceRange>
       value={value}
-      onValueChange={(v) => v && onChange(v as PriceRange)}
-      size="sm"
+      onValueChange={onChange}
       aria-label="Chart range"
       className={compact ? "gap-0.5" : "rounded-full bg-ground p-0.5"}
     >
       {RANGES.map((r) => (
-        <ToggleGroupItem
+        <Segment
           key={r}
           value={r}
-          className={
-            compact
-              ? "h-7 rounded-md px-2.5 text-[0.78125rem]"
-              : "h-7 rounded-full px-3 text-[0.78125rem]"
-          }
+          className={cn(
+            "h-7 px-2.5 text-[0.78125rem] font-medium aria-checked:ring-1 aria-checked:ring-ink/25 aria-checked:ring-inset",
+            compact ? "rounded-md" : "rounded-full px-3"
+          )}
         >
           {r === "ALL" ? "All" : r}
-        </ToggleGroupItem>
+        </Segment>
       ))}
-    </ToggleGroup>
+    </Segmented>
   );
 }
 

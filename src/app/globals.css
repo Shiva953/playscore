@@ -1,3 +1,8 @@
+/* ui-sdk: its layer is declared first so every app style wins over it. Only layer.css (pre-hydration `hidden`
+   rules); its default web.css is left out on purpose: it styles by data-slot, and 39 of its slot names (button,
+   input, dialog-content, select-trigger…) are the same ones our shadcn parts use, so it would restyle them. ui-sdk
+   parts are styled with this file's tokens instead. */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -265,8 +270,9 @@
   /* 44px touch targets on coarse pointers. */
   @media (pointer: coarse) {
     [data-slot="button"]:not([data-size="xs"]):not([data-size="icon-xs"]),
-    [data-slot="tabs-trigger"],
-    [data-slot="toggle-group-item"],
+    [data-slot="tabs-tab"],
+    [data-slot="toggle"],
+    [data-slot="segmented-control-item"],
     [data-slot="select-trigger"],
     [data-slot="input"] {
       min-height: 44px;

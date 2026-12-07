@@ -55,9 +55,7 @@ function HomeHeader() {
             How it works
           </Link>
         </nav>
-        <Button asChild className="ml-auto">
-          <Link href="/trade">Open the app</Link>
-        </Button>
+        <Button className="ml-auto" render={<Link href="/trade" />}>Open the app</Button>
       </div>
     </header>
   );
@@ -107,12 +105,8 @@ function Hero() {
           Buy a player when they launch. Trade them, and earn rewards for players you hold when they perform.
         </p>
         <div className="flex flex-wrap items-center gap-3">
-          <Button asChild size="lg" className="h-12 px-6 text-[1rem]">
-            <Link href="/launch">Explore launches</Link>
-          </Button>
-          <Button asChild size="lg" variant="secondary" className="h-12 px-6 text-[1rem]">
-            <Link href="/docs/how-it-works">How it works</Link>
-          </Button>
+          <Button size="lg" className="h-12 px-6 text-[1rem]" render={<Link href="/launch" />}>Explore launches</Button>
+          <Button size="lg" variant="secondary" className="h-12 px-6 text-[1rem]" render={<Link href="/docs/how-it-works" />}>How it works</Button>
         </div>
       </div>
     </section>
@@ -353,13 +347,9 @@ function Close() {
           A player trading, or one still launching?
         </h2>
         <div className="flex w-full flex-col items-center gap-3 sm:w-auto sm:flex-row sm:gap-6">
-          <Button asChild size="lg" className="h-14 w-[72%] px-8 text-[1.0625rem] sm:w-auto">
-            <Link href="/trade">Buy player shares</Link>
-          </Button>
+          <Button size="lg" className="h-14 w-[72%] px-8 text-[1.0625rem] sm:w-auto" render={<Link href="/trade" />}>Buy player shares</Button>
           <span className="text-[1.0625rem] text-soft">or</span>
-          <Button asChild size="lg" variant="secondary" className="h-14 w-[72%] px-8 text-[1.0625rem] sm:w-auto">
-            <Link href="/launch">Explore launches</Link>
-          </Button>
+          <Button size="lg" variant="secondary" className="h-14 w-[72%] px-8 text-[1.0625rem] sm:w-auto" render={<Link href="/launch" />}>Explore launches</Button>
         </div>
         <p className="text-[0.9375rem] text-soft">Either way you sign in once, and a wallet with 1,000 test USDC is made for you.</p>
       </div>

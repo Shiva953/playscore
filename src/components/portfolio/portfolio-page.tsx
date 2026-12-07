@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, Copy } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { PLAYERS_BY_ID } from "@score/core";
 import { PlayerAvatar } from "@/components/common/kit";
 import { orbAddressUrl } from "@/lib/solana/explorer";
@@ -308,9 +308,7 @@ function Holdings({ d }: { d: Portfolio }) {
             <EmptyState
               title="No players yet"
               action={
-                <Button asChild size="sm">
-                  <Link href="/trade">Find players</Link>
-                </Button>
+                <Button size="sm" render={<Link href="/trade" />}>Find players</Button>
               }
             >
               Buy a launching player on the curve, or a bonded one in its pool. Players you hold at kickoff earn from their board finishes.

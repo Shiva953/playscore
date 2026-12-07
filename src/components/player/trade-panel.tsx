@@ -23,6 +23,7 @@ import {
 } from "@/components/common/bits";
 import { PlayerAvatar } from "@/components/common/kit";
 import { UsdcIcon } from "@/components/common/usdc";
+import { Segment, Segmented } from "@/components/ui/segmented";
 import {
   formatDateTime,
   formatPct,
@@ -321,40 +322,29 @@ export function TradePanel({
           />
           <TabsTrigger
             value="buy"
-            className="text-[0.96875rem] font-semibold data-active:!bg-transparent data-active:text-up"
+            className="text-[0.96875rem] font-semibold aria-selected:!bg-transparent aria-selected:text-up"
           >
             Buy
           </TabsTrigger>
           <TabsTrigger
             value="sell"
-            className="text-[0.96875rem] font-semibold data-active:!bg-transparent data-active:text-down"
+            className="text-[0.96875rem] font-semibold aria-selected:!bg-transparent aria-selected:text-down"
           >
             Sell
           </TabsTrigger>
         </TabsList>
         {allowLimit && player.status === "trading" ? (
-          <div
-            role="group"
-            aria-label="Order type"
-            className="flex gap-4 text-[0.84375rem]"
-          >
+          <Segmented value={orderType} onValueChange={setOrderType} aria-label="Order type" className="gap-4 text-[0.84375rem]">
             {(["market", "limit"] as const).map((t) => (
-              <button
+              <Segment
                 key={t}
-                type="button"
-                aria-pressed={orderType === t}
-                onClick={() => setOrderType(t)}
-                className={cn(
-                  "h-7 border-b-2 transition-colors duration-150 pointer-coarse:h-10",
-                  orderType === t
-                    ? "border-ink text-ink"
-                    : "border-transparent text-soft hover:text-ink"
-                )}
+                value={t}
+                className="h-7 border-b-2 border-transparent aria-checked:border-ink pointer-coarse:h-10"
               >
                 {t === "market" ? "Market" : "Limit"}
-              </button>
+              </Segment>
             ))}
-          </div>
+          </Segmented>
         ) : null}
         <TabsContent value={side}>
           <AutoHeight innerClassName="flex flex-col gap-4">
@@ -664,9 +654,7 @@ function Receipt({
         <Button variant="outline" className="flex-1" onClick={onAgain}>
           {bought ? "Buy more" : "Sell more"}
         </Button>
-        <Button variant="ghost" asChild>
-          <Link href="/portfolio">Portfolio</Link>
-        </Button>
+        <Button variant="ghost" render={<Link href="/portfolio" />}>Portfolio</Button>
       </div>
     </div>
   );

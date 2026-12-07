@@ -23,6 +23,8 @@ import {
 } from "@/components/common/skeletons";
 import { BondingCurveChart } from "@/components/player/charts";
 import { TradePanel } from "@/components/player/trade-panel";
+import { Segment, Segmented } from "@/components/ui/segmented";
+import { Progress } from "@/components/ui/progress";
 import {
   formatPct,
   formatPrice,
@@ -154,42 +156,28 @@ export function LaunchPage({ selected }: { selected?: string }) {
             <QuickBuyPresets />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div role="group" aria-label="Sort launches" className="flex gap-1">
+            <Segmented value={sort} onValueChange={setSort} aria-label="Sort launches" className="gap-1">
               {SORTS.map(([k, label]) => (
-                <button
+                <Segment
                   key={k}
-                  type="button"
-                  aria-pressed={sort === k}
-                  onClick={() => setSort(k)}
-                  className={cn(
-                    "h-8 rounded-full px-3 text-[0.84375rem] font-medium transition-colors duration-150 pointer-coarse:h-10",
-                    sort === k
-                      ? "ring-1 ring-inset ring-ink/25 text-ink"
-                      : "text-soft hover:text-ink"
-                  )}
+                  value={k}
+                  className="h-8 rounded-full px-3 text-[0.84375rem] font-medium aria-checked:ring-1 aria-checked:ring-ink/25 aria-checked:ring-inset pointer-coarse:h-10"
                 >
                   {label}
-                </button>
+                </Segment>
               ))}
-            </div>
-            <div role="group" aria-label="Position" className="flex gap-1">
+            </Segmented>
+            <Segmented value={pos} onValueChange={setPos} aria-label="Position" className="gap-1">
               {POSITIONS.map((x) => (
-                <button
+                <Segment
                   key={x}
-                  type="button"
-                  aria-pressed={pos === x}
-                  onClick={() => setPos(x)}
-                  className={cn(
-                    "h-8 min-w-11 rounded-full px-3 text-[0.78125rem] font-semibold transition-colors duration-150 pointer-coarse:h-10",
-                    pos === x
-                      ? "ring-1 ring-inset ring-ink/25 text-ink"
-                      : "text-soft hover:text-ink"
-                  )}
+                  value={x}
+                  className="h-8 min-w-11 rounded-full px-3 text-[0.78125rem] font-semibold aria-checked:ring-1 aria-checked:ring-ink/25 aria-checked:ring-inset pointer-coarse:h-10"
                 >
                   {x === "ALL" ? "All" : x}
-                </button>
+                </Segment>
               ))}
-            </div>
+            </Segmented>
           </div>
           {shown.length ? (
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
@@ -319,19 +307,7 @@ function Focus({ id }: { id: string }) {
               {formatPct(p.bondProgress, { decimals: 0 })}
             </span>
           </div>
-          <div
-            className="relative h-2 overflow-hidden rounded-full bg-raised"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(p.bondProgress * 100)}
-            aria-label={`${p.name} bonding progress`}
-          >
-            <span
-              className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-brand transition-transform duration-600 ease-out-strong"
-              style={{ transform: `scaleX(${Math.min(1, p.bondProgress)})` }}
-            />
-          </div>
+          <Progress value={p.bondProgress * 100} tone="brand" aria-label={`${p.name} bonding progress`} className="[&_[data-slot=progress-track]]:h-2" />
           <span className="text-right text-[0.78125rem] text-faint">
             Pool opens at {formatPrice(p.curve.poolOpenPrice)}
           </span>

@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +18,13 @@ import type { MockProtocolClient } from "@/lib/protocol/mock/client";
 import { useUi } from "@/lib/protocol/react/ui-store";
 
 /** Demo-only controls (never in production): clock, simulation, time travel, reset. */
+const LATENCIES = [
+  { value: "0", label: "None" },
+  { value: "120", label: "120 ms" },
+  { value: "800", label: "800 ms" },
+  { value: "2500", label: "2.5 s" },
+];
+
 export function DemoPanel() {
   const open = useUi((s) => s.demoOpen);
   const setOpen = useUi((s) => s.setDemoOpen);
@@ -81,7 +88,7 @@ function DemoPanelBody({ client }: { client: MockProtocolClient }) {
                 type="number"
                 min={3}
                 inputMode="numeric"
-                defaultValue={settings[k]}
+                defaultValue={String(settings[k])}
                 disabled={settings.clockMode !== "demo"}
                 onBlur={(e) => {
                   const v = Math.max(3, Math.round(Number(e.target.value) || settings[k]));
@@ -118,15 +125,16 @@ function DemoPanelBody({ client }: { client: MockProtocolClient }) {
         </div>
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor="latency">Latency</Label>
-          <Select value={String(settings.latencyMs)} onValueChange={(v) => update({ latencyMs: Number(v) })}>
+          <Select value={String(settings.latencyMs)} onValueChange={(v) => update({ latencyMs: Number(v) })} items={LATENCIES}>
             <SelectTrigger id="latency" className="w-32">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="0">None</SelectItem>
-              <SelectItem value="120">120 ms</SelectItem>
-              <SelectItem value="800">800 ms</SelectItem>
-              <SelectItem value="2500">2.5 s</SelectItem>
+              {LATENCIES.map((l) => (
+                <SelectItem key={l.value} value={l.value}>
+                  {l.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -137,7 +145,11 @@ function DemoPanelBody({ client }: { client: MockProtocolClient }) {
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-[0.90625rem] font-medium">Launches</legend>
         <div className="flex gap-2">
-          <Select value={boostId} onValueChange={setBoostId}>
+          <Select
+            value={boostId || null}
+            onValueChange={setBoostId}
+            items={(launching.data ?? []).map((p) => ({ value: p.id, label: `${p.name} · ${Math.round(p.bondProgress * 100)}%` }))}
+          >
             <SelectTrigger className="flex-1" aria-label="Launching player">
               <SelectValue placeholder="Launching player" />
             </SelectTrigger>

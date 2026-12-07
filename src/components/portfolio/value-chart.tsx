@@ -15,6 +15,7 @@ import type { Portfolio, ValuePoint, ValueRange } from "@/lib/protocol/types";
 import { useValueHistory } from "@/lib/protocol/react/hooks";
 import { cn } from "@/lib/utils";
 import { chartTheme } from "@/lib/theme";
+import { Segment, Segmented as SegmentedControl } from "@/components/ui/segmented";
 
 /** Chart colours, read from the theme tokens at runtime (see lib/theme). */
 function colors() {
@@ -185,28 +186,17 @@ function Segmented({
   options: [string, string][];
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex rounded-full bg-ground p-0.5"
-    >
+    <SegmentedControl value={value} onValueChange={onChange} aria-label={label} className="flex rounded-full bg-ground p-0.5">
       {options.map(([v, text]) => (
-        <button
+        <Segment
           key={v}
-          type="button"
-          aria-pressed={value === v}
-          onClick={() => onChange(v)}
-          className={cn(
-            "h-7 rounded-full px-3 text-[0.78125rem] font-medium transition-colors duration-150",
-            value === v
-              ? "ring-1 ring-inset ring-ink/25 text-ink"
-              : "text-soft hover:text-ink"
-          )}
+          value={v}
+          className="h-7 rounded-full px-3 text-[0.78125rem] font-medium aria-checked:ring-1 aria-checked:ring-ink/25 aria-checked:ring-inset"
         >
           {text}
-        </button>
+        </Segment>
       ))}
-    </div>
+    </SegmentedControl>
   );
 }
 

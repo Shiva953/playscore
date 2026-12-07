@@ -44,8 +44,8 @@ function BondedDialog() {
               From now on, holders at each kickoff can earn dividends. Selling pays a tax that falls from 5% to 0.5% over 90 days of holding.
             </p>
             <DialogFooter>
-              <Button asChild onClick={() => close(null)}>
-                <Link href={`/player/${p.id}`}>Trade {p.name}</Link>
+              <Button onClick={() => close(null)} render={<Link href={`/player/${p.id}`} />}>
+                Trade {p.name}
               </Button>
             </DialogFooter>
           </>
@@ -73,8 +73,8 @@ function FullTimeDialog() {
             </div>
             <ClaimPanel compact onClaimed={() => close(null)} />
             <DialogFooter className="sm:justify-start">
-              <Button variant="ghost" asChild onClick={() => close(null)}>
-                <Link href="/matchday">See the results</Link>
+              <Button variant="ghost" onClick={() => close(null)} render={<Link href="/matchday" />}>
+                See the results
               </Button>
             </DialogFooter>
           </>

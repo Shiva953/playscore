@@ -231,11 +231,11 @@ export function IlCalculator({ ticker }: { ticker: string }) {
         </p>
         <div className="flex items-center gap-3">
           <Slider
-            value={[move]}
+            value={move}
             min={-60}
             max={300}
             step={5}
-            onValueChange={(v) => setMove(v[0] ?? 0)}
+            onValueChange={setMove}
             aria-label="Price change"
           />
           <span className="num w-16 text-right text-[0.90625rem]">

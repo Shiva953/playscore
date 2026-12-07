@@ -12,7 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { OrbLink } from "@/components/common/orb-link";
 import { PLAYERS_BY_ID } from "@score/core";
 import { PRIVY_APP_ID } from "@/lib/auth/privy-config";

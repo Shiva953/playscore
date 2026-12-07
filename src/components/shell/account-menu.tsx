@@ -11,14 +11,9 @@ import {
   QrCode,
   SlidersHorizontal,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/status";
 import { LiveFigure } from "@/components/common/bits";
@@ -111,20 +106,17 @@ export function AccountMenu() {
       .then(() => toast.success("Address copied"));
   };
   const pill =
-    "flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full ring-1 ring-inset ring-edge px-3 text-[0.84375rem] font-medium text-ink outline-none focus:bg-control data-[highlighted]:bg-control";
+    "flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full ring-1 ring-inset ring-edge px-3 text-[0.84375rem] font-medium text-ink outline-none data-highlighted:bg-control";
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Your wallet"
-          className="rounded-full outline-none ring-offset-2 ring-offset-ground transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-ink motion-safe:active:scale-[0.96]"
-        >
-          <UserAvatar seed={s.address} size={32} />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80 p-2">
-        <DropdownMenuItem
+    <Menu>
+      <MenuTrigger
+        aria-label="Your wallet"
+        className="rounded-full outline-none ring-offset-2 ring-offset-ground transition-transform duration-150 focus-visible:ring-2 focus-visible:ring-ink motion-safe:active:scale-[0.96]"
+      >
+        <UserAvatar seed={s.address} size={32} />
+      </MenuTrigger>
+      <MenuContent align="end" className="w-80 p-2">
+        <MenuItem
           onSelect={copy}
           className="gap-3 rounded-xl px-2 py-2"
         >
@@ -144,7 +136,7 @@ export function AccountMenu() {
             </span>
           </span>
           <Copy className="size-4 text-soft" aria-hidden="true" />
-        </DropdownMenuItem>
+        </MenuItem>
 
         <div className="my-1.5 flex flex-col gap-3 rounded-2xl border border-edge p-3">
           <span className="flex items-center gap-1.5 text-[0.78125rem] text-soft">
@@ -170,53 +162,48 @@ export function AccountMenu() {
                   ["withdraw", "Withdraw", ArrowUpFromLine],
                 ] as const
               ).map(([mode, label, Icon]) => (
-                <DropdownMenuItem
+                <MenuItem
                   key={mode}
                   onSelect={() => openFunds(mode)}
                   className={pill}
                 >
                   <Icon className="size-3.5" aria-hidden="true" />
                   {label}
-                </DropdownMenuItem>
+                </MenuItem>
               ))}
             </div>
           ) : (
             <div className="flex gap-2">
-              <DropdownMenuItem
+              <MenuItem
                 onSelect={() => faucet.mutate(1_000)}
                 disabled={faucet.isPending}
                 className={pill}
               >
                 <Plus className="size-3.5" aria-hidden="true" />
                 Top up
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild className={cn(pill, "flex-none")}>
-                <Link href="/portfolio">Portfolio</Link>
-              </DropdownMenuItem>
+              </MenuItem>
+              <MenuItem render={<Link href="/portfolio" />} className={cn(pill, "flex-none")}>
+                Portfolio
+              </MenuItem>
             </div>
           )}
         </div>
 
         {devnet ? (
-          <DropdownMenuItem asChild className="gap-2.5">
-            <Link href="/portfolio">
-              <BriefcaseBusiness
-                className="size-4 text-soft"
-                aria-hidden="true"
-              />
-              Portfolio
-            </Link>
-          </DropdownMenuItem>
+          <MenuItem render={<Link href="/portfolio" />} className="gap-2.5">
+            <BriefcaseBusiness className="size-4 text-soft" aria-hidden="true" />
+            Portfolio
+          </MenuItem>
         ) : null}
-        <DropdownMenuItem
+        <MenuItem
           onSelect={() => showWallet({ welcome: false })}
           className="gap-2.5"
         >
           <QrCode className="size-4 text-soft" aria-hidden="true" />
           {auth.privy ? "Your wallet · back up key" : "Your wallet"}
-        </DropdownMenuItem>
+        </MenuItem>
         {devnet ? (
-          <DropdownMenuItem
+          <MenuItem
             onSelect={() => faucet.mutate(1_000)}
             disabled={faucet.isPending}
             className="gap-2.5"
@@ -229,9 +216,9 @@ export function AccountMenu() {
             {faucet.isPending
               ? "Minting 1,000 test USDC"
               : "Get 1,000 test USDC"}
-          </DropdownMenuItem>
+          </MenuItem>
         ) : (
-          <DropdownMenuItem
+          <MenuItem
             onSelect={() => setDemoOpen(true)}
             className="gap-2.5"
           >
@@ -240,9 +227,9 @@ export function AccountMenu() {
               aria-hidden="true"
             />
             Demo settings
-          </DropdownMenuItem>
+          </MenuItem>
         )}
-        <DropdownMenuItem
+        <MenuItem
           onSelect={() =>
             signOut.mutate(undefined, { onSuccess: () => void auth.logout() })
           }
@@ -250,8 +237,8 @@ export function AccountMenu() {
         >
           <LogOut className="size-4" aria-hidden="true" />
           Sign out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }

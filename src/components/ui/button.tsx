@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
-import { Slot } from "radix-ui"
+import { withClass } from "@/lib/utils"
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
 
 /**
  * Pills only. Primary is a gold pill: one per screen. `buy`/`sell` are the trade ticket's
@@ -48,20 +48,13 @@ function Button({
   className,
   variant = "default",
   size = "default",
-  asChild = false,
   ...props
-}: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
-  const Comp = asChild ? Slot.Root : "button"
-
+}: React.ComponentProps<typeof ButtonPrimitive> & VariantProps<typeof buttonVariants>) {
   return (
-    <Comp
-      data-slot="button"
+    <ButtonPrimitive
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={withClass(buttonVariants({ variant, size }), className)}
       {...props}
     />
   )

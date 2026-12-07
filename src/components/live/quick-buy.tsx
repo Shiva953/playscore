@@ -4,6 +4,7 @@ import { Zap } from "lucide-react";
 import { useState } from "react";
 import { usePhase } from "@/components/ui/action-button";
 import { CheckDraw, CrossDraw, Spinner } from "@/components/ui/status";
+import { Segment, Segmented } from "@/components/ui/segmented";
 import { formatTokens, formatUsd, parseAmount } from "@/lib/format";
 import { useBuy, useSession } from "@/lib/protocol/react/hooks";
 import { useUi } from "@/lib/protocol/react/ui-store";
@@ -120,8 +121,9 @@ export function QuickBuyPresets({ className }: { className?: string }) {
   const usd = useUi((s) => s.quickBuyUsd);
   const set = useUi((s) => s.setQuickBuyUsd);
   return (
-    <div
-      role="group"
+    <Segmented
+      value={PRESETS.includes(usd) ? String(usd) : null}
+      onValueChange={(v) => set(Number(v))}
       aria-label="Quick buy amount"
       className={cn(
         "flex items-center gap-1 rounded-full border border-edge p-1 text-[0.78125rem]",
@@ -133,24 +135,19 @@ export function QuickBuyPresets({ className }: { className?: string }) {
         Quick buy
       </span>
       {PRESETS.map((v) => (
-        <button
+        <Segment
           key={v}
-          type="button"
-          aria-pressed={usd === v}
-          onClick={() => set(v)}
-          className={cn(
-            "fig h-7 rounded-full px-2.5 font-semibold transition-colors duration-150 pointer-coarse:h-9",
-            usd === v ? "bg-up-tint text-up" : "text-soft hover:text-ink"
-          )}
+          value={String(v)}
+          className="fig h-7 rounded-full px-2.5 font-semibold aria-checked:bg-up-tint aria-checked:text-up pointer-coarse:h-9"
         >
           ${v}
-        </button>
+        </Segment>
       ))}
       {!PRESETS.includes(usd) ? (
         <span className="fig h-7 rounded-full bg-up-tint px-2.5 leading-7 font-semibold text-up">
           {formatUsd(usd, { decimals: 0 })}
         </span>
       ) : null}
-    </div>
+    </Segmented>
   );
 }

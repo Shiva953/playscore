@@ -7,7 +7,7 @@ import type * as React from "react";
 import { Search, X } from "lucide-react";
 import { ActionButton, usePhase } from "@/components/ui/action-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Toggle } from "@/components/ui/toggle";
+import { Toggle, ToggleGroup } from "@/components/ui/toggle";
 import { Delta, LiveFigure } from "@/components/common/bits";
 import { EmptyState, SignedOutState } from "@/components/common/states";
 import {
@@ -26,6 +26,7 @@ import { PlayerAvatar } from "@/components/common/kit";
 import { PositionsMini } from "@/components/player/positions-mini";
 import { LiquidityPanel } from "@/components/player/liquidity-panel";
 import { TradePanel } from "@/components/player/trade-panel";
+import { Segment, Segmented } from "@/components/ui/segmented";
 import { formatPct, formatPrice, formatUsd } from "@/lib/format";
 import type {
   LimitOrder,
@@ -266,23 +267,24 @@ function ChartPane({ p }: { p: PlayerDetail }) {
         <>
           <div className="flex h-11 shrink-0 items-center justify-between gap-4 overflow-x-auto border-y border-rule px-3 [scrollbar-width:none] lg:border-t-0 [&::-webkit-scrollbar]:hidden">
             <RangeControl value={range} onChange={setRange} compact />
-            <div
-              className="flex shrink-0 gap-0.5"
-              role="group"
+            <ToggleGroup
+              multiple
               aria-label="Indicators"
+              className="shrink-0 gap-0.5"
+              value={INDICATORS.filter(([k]) => ind[k]).map(([k]) => k)}
+              onValueChange={(on) => setInd((s) => ({ ...s, ...Object.fromEntries(INDICATORS.map(([k]) => [k, on.includes(k)])) }))}
             >
               {INDICATORS.map(([k, label]) => (
                 <Toggle
                   key={k}
+                  value={k}
                   size="sm"
-                  pressed={!!ind[k]}
-                  onPressedChange={() => setInd((s) => ({ ...s, [k]: !s[k] }))}
                   className="h-7 rounded-md px-2.5 text-[0.78125rem] pointer-coarse:h-9"
                 >
                   {label}
                 </Toggle>
               ))}
-            </div>
+            </ToggleGroup>
           </div>
           <div className="h-[300px] min-h-0 px-1 pt-2 lg:h-auto lg:flex-1">
             <PriceChart
@@ -491,28 +493,29 @@ function Watchlist({
             </kbd>
           )}
         </label>
-        <div role="group" aria-label="Position" className="flex gap-1">
+        <Segmented value={position} onValueChange={setPosition} aria-label="Position" className="flex w-full gap-1">
           {POSITIONS.map((x) => (
-            <button
+            <Segment
               key={x}
-              type="button"
-              aria-pressed={position === x}
-              onClick={() => setPosition(x)}
+              value={x}
               className={cn(
-                "h-7 flex-1 rounded-md text-[0.78125rem] font-semibold transition-colors duration-150 pointer-coarse:h-10",
-                position === x
-                  ? POSITION_ON[x]
-                  : "text-soft hover:bg-white/[0.04] hover:text-ink"
+                "h-7 flex-1 rounded-md text-[0.78125rem] font-semibold pointer-coarse:h-10",
+                position === x ? POSITION_ON[x] : "hover:bg-white/[0.04]"
               )}
             >
               {x === "ALL" ? "All" : x}
-            </button>
+            </Segment>
           ))}
-        </div>
+        </Segmented>
         <div className="flex items-center gap-2">
-          <Select value={sort} onValueChange={(v) => setSort(v as PlayerSort)}>
+          <Select
+            value={sort}
+            onValueChange={(v) => setSort(v as PlayerSort)}
+            items={(Object.keys(SORT_LABEL) as PlayerSort[]).map((k) => ({ value: k, label: SORT_LABEL[k] }))}
+          >
             <SelectTrigger
               aria-label="Sort by"
+              title={`Sort by ${SORT_LABEL[sort].toLowerCase()}`}
               size="sm"
               className="min-w-0 flex-1 rounded-md pl-2.5 text-[0.84375rem] pointer-coarse:h-10"
             >

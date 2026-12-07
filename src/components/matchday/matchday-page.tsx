@@ -161,9 +161,7 @@ function YourPlayers({ r }: { r: RoundState }) {
         <EmptyState
           title={r.phase === "open" ? "You don't hold a bonded player yet" : "You weren't holding a bonded player at kickoff"}
           action={
-            <Button asChild variant="secondary" size="sm">
-              <Link href="/trade">Find a player</Link>
-            </Button>
+            <Button variant="secondary" size="sm" render={<Link href="/trade" />}>Find a player</Button>
           }
         >
           {r.phase === "open" ? "Buy before the kickoff snapshot to be counted this round." : "Buy now to be counted at the next kickoff."}

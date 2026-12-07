@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createElement, useMemo, useSyncExternalStore } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { OrbLink } from "@/components/common/orb-link";
 import { errorMessage, isProtocolError } from "../errors";
 import type { ClaimMode, PlayerFilter, PriceRange, RoundState, SignInInput, ValueRange } from "../types";

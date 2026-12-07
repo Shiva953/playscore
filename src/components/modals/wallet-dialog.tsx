@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, KeyRound, ShieldAlert } from "lucide-react";
 import QRCode from "qrcode";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
