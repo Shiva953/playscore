@@ -56,7 +56,7 @@ function SignInBody({ onDone }: { onDone: () => void }) {
       <div className="flex flex-col gap-4">
         <div className="flex items-start gap-2">
           <Checkbox id="terms" checked={accepted} onCheckedChange={(v) => setAccepted(v === true)} className="mt-0.5" />
-          <Label htmlFor="terms" className="block text-sm leading-snug font-normal">
+          <Label htmlFor="terms" className="block text-[0.90625rem] leading-snug font-normal">
             I&apos;m 18 or older, I accept the{" "}
             <Link href="/terms" className="underline" onClick={onDone}>
               Terms
@@ -98,7 +98,7 @@ function SignInBody({ onDone }: { onDone: () => void }) {
             </Button>
           )}
         </div>
-        {!accepted ? <p className="text-xs text-soft">Accept the Terms to continue.</p> : null}
+        {!accepted ? <p className="text-[0.78125rem] text-soft">Accept the Terms to continue.</p> : null}
       </div>
     </>
   );

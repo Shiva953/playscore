@@ -103,7 +103,7 @@ function StatsDoc() {
       ) : q.isError || !q.data ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : (
-        <div className="grid grid-cols-1 gap-x-4 gap-y-6 rounded-2xl bg-surface ring-1 ring-edge ring-inset p-5 sm:grid-cols-3" data-testid="stats">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-6 rounded-2xl glass ring-1 ring-edge ring-inset p-5 sm:grid-cols-3" data-testid="stats">
           <Stat label="Platform TVL" value={formatUsd(q.data.tvl, { decimals: 0 })} />
           <Stat label="Paid out (session)" value={formatUsd(q.data.totalPaidOut, { decimals: 0 })} hint={`${q.data.roundsSettled} rounds settled`} />
           <Stat label="24h volume" value={formatUsd(q.data.volume24h, { decimals: 0 })} />
@@ -216,7 +216,7 @@ function ScoringDoc() {
       </p>
       <ScoreCalculator />
       <h2 className="text-lg font-semibold">Points per event</h2>
-      <div className="rounded-2xl bg-surface ring-1 ring-edge ring-inset px-5 py-2">
+      <div className="rounded-2xl glass ring-1 ring-edge ring-inset px-5 py-2">
         <Table>
           <TableHeader>
             <TableRow>
@@ -290,7 +290,7 @@ function BoardsDoc() {
         ]}
       />
       <h2 className="text-lg font-semibold">Board multipliers</h2>
-      <div className="rounded-2xl bg-surface ring-1 ring-edge ring-inset px-5 py-2">
+      <div className="rounded-2xl glass ring-1 ring-edge ring-inset px-5 py-2">
         <Table>
           <TableHeader>
             <TableRow>
@@ -332,7 +332,7 @@ function BoardsDoc() {
         are limited to ±10% a round, bounded 0.20–2.50%, and payouts can&apos;t exceed 12% of TVL a year. Dividends are never promised: the vault can
         shrink but never hit zero.
       </p>
-      <div className="rounded-2xl bg-surface ring-1 ring-edge ring-inset px-5 py-2">
+      <div className="rounded-2xl glass ring-1 ring-edge ring-inset px-5 py-2">
         <Table>
           <TableHeader>
             <TableRow>
@@ -359,7 +359,7 @@ function BoardsDoc() {
         </Table>
       </div>
       {stats.data ? (
-        <div className="grid grid-cols-2 gap-4 rounded-2xl bg-surface ring-1 ring-edge ring-inset p-5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 rounded-2xl glass ring-1 ring-edge ring-inset p-5 sm:grid-cols-4">
           <Stat label="Pool this round" value={formatUsd(stats.data.roundPool.usd, { decimals: 0 })} />
         </div>
       ) : null}

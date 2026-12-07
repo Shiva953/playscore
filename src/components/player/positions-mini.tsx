@@ -36,7 +36,7 @@ export function PositionsMini() {
               {d!.positions.map((p) => (
                 <TableRow key={p.playerId}>
                   <TableCell>
-                    <Link href={`/trade/${p.playerId}`} className="inline-flex items-center gap-2 text-[0.8125rem] font-semibold text-ink hover:underline">
+                    <Link href={`/trade/${p.playerId}`} className="inline-flex items-center gap-2 text-[0.84375rem] font-semibold text-ink hover:underline">
                       <PlayerAvatar id={p.playerId} size={24} mark={false} className="rounded-[7px]" />${p.ticker}
                     </Link>
                   </TableCell>

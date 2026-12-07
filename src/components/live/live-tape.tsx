@@ -22,7 +22,7 @@ export function LiveTape({ className }: { className?: string }) {
   if (!trades.length) return null;
   return (
     <div className={cn("relative flex h-9 items-center", className)} aria-label="Latest trades" role="region">
-      <span className="z-10 flex shrink-0 items-center gap-2 bg-ground pr-4 text-[0.8125rem] font-medium text-soft">
+      <span className="z-10 flex shrink-0 items-center gap-2 pr-4 text-[0.84375rem] font-medium text-soft">
         <span className="live-dot relative inline-block size-1.5 rounded-full bg-brand text-brand" aria-hidden="true" />
         Live
       </span>
@@ -36,9 +36,9 @@ export function LiveTape({ className }: { className?: string }) {
               <Link
                 href={`/trade/${t.playerId}`}
                 className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-full pr-2.5 pl-1 text-[0.8125rem] transition-colors duration-150 hover:bg-raised",
+                  "flex h-7 items-center gap-1.5 rounded-full pr-2.5 pl-1 text-[0.84375rem] transition-colors duration-150 hover:bg-white/[0.04]",
                   isNew && (t.side === "buy" ? "tint-up" : "tint-down"),
-                  who.mine && "bg-raised"
+                  who.mine && "ring-1 ring-inset ring-edge"
                 )}
               >
                 <UserAvatar seed={who.seed} size={18} />

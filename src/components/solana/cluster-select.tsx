@@ -25,7 +25,7 @@ export function ClusterSelect() {
         className="flex cursor-pointer items-center gap-2 rounded-lg border border-border-low bg-card px-3 py-2 text-xs font-medium transition hover:bg-cream"
       >
         <span
-          className="h-2 w-2 rounded-full"
+          className="size-2 rounded-full"
           style={{
             backgroundColor:
               cluster === "mainnet"
@@ -55,7 +55,7 @@ export function ClusterSelect() {
                 }`}
               >
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="size-2 rounded-full"
                   style={{
                     backgroundColor:
                       c === "mainnet"

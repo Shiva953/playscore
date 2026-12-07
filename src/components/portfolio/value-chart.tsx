@@ -113,15 +113,15 @@ export function PortfolioHero({
     <section
       aria-label="Portfolio value and P&L"
       data-testid="portfolio-summary"
-      className="flex flex-col gap-5 rounded-2xl bg-surface p-5 ring-1 ring-edge ring-inset md:p-6"
+      className="flex flex-col gap-5 rounded-2xl glass p-5 ring-1 ring-edge ring-inset md:p-6"
     >
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-col gap-2">
-          <span className="text-[0.8125rem] text-soft">
+          <span className="text-[0.84375rem] text-soft">
             {hover ? formatDateTime(hover.t) : "Portfolio value"}
           </span>
           <BigMoney value={hover ? hover.v : total} />
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.9375rem]">
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.96875rem]">
             <span className="flex items-baseline gap-1.5">
               <span
                 className={cn(
@@ -141,7 +141,9 @@ export function PortfolioHero({
               <span className="text-soft">{RANGE_WORDS[range]}</span>
             </span>
             {arriving >= 0.01 ? (
-              <span className="num text-soft">{formatUsd(arriving)} arriving</span>
+              <span className="num text-soft">
+                {formatUsd(arriving)} arriving
+              </span>
             ) : null}
             {d.dividendsEarned > 0.005 ? (
               <span className="text-soft">
@@ -184,7 +186,7 @@ function Segmented({
 }) {
   return (
     <div
-      role="radiogroup"
+      role="group"
       aria-label={label}
       className="flex rounded-full bg-ground p-0.5"
     >
@@ -192,12 +194,13 @@ function Segmented({
         <button
           key={v}
           type="button"
-          role="radio"
-          aria-checked={value === v}
+          aria-pressed={value === v}
           onClick={() => onChange(v)}
           className={cn(
-            "h-7 rounded-full px-3 text-[0.75rem] font-medium transition-colors duration-150",
-            value === v ? "bg-raised text-ink" : "text-soft hover:text-ink"
+            "h-7 rounded-full px-3 text-[0.78125rem] font-medium transition-colors duration-150",
+            value === v
+              ? "ring-1 ring-inset ring-ink/25 text-ink"
+              : "text-soft hover:text-ink"
           )}
         >
           {text}
@@ -309,7 +312,10 @@ function ValueLine({
     // axis repeating one figure seven times), just the sentence.
     const empty = data.length < 3;
     s.setData(empty ? [] : data.map(({ time, value }) => ({ time, value })));
-    chart.current?.applyOptions({ rightPriceScale: { visible: !empty }, timeScale: { visible: !empty } });
+    chart.current?.applyOptions({
+      rightPriceScale: { visible: !empty },
+      timeScale: { visible: !empty },
+    });
     // A short history needs seconds on the axis, or every label reads the same minute.
     const span =
       data.length > 1 ? data[data.length - 1]!.time - data[0]!.time : 0;
@@ -327,7 +333,7 @@ function ValueLine({
         onMouseLeave={() => onHover(null)}
       />
       {data.length < 3 ? (
-        <p className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm text-soft">
+        <p className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-[0.90625rem] text-soft">
           Your line fills in as the market moves and you trade.
         </p>
       ) : null}

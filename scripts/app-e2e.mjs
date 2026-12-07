@@ -157,7 +157,7 @@ await step("limit buy rests on the book, then cancel refunds it", async () => {
   await page.goto(`${BASE}/trade/${P}`);
   const panel = page.getByTestId("trade-panel");
   await panel.getByRole("tab", { name: /^Buy/ }).click();
-  await panel.getByRole("radio", { name: "Limit" }).click();
+  await panel.getByRole("button", { name: "Limit", exact: true }).click();
   const px = (await json(`${NODE}/v1/view/markets`)).markets.find((m) => m.player === reg.ids[P]).px / 1e9;
   await panel.locator(`#lim-px-${P}`).fill((px * 0.8).toFixed(6));
   await panel.locator(`#lim-amt-${P}`).fill("20");

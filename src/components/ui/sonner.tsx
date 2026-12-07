@@ -32,14 +32,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }}
       style={
         {
-          // A toast floats above everything, so it sits a step above the cards (--raised over --surface) with a real shadow.
-          "--normal-bg": "var(--raised)",
+          // Toasts are the same see-through glass as dialogs and menus (globals.css glass-overlay): 52% fill, 32px blur.
+          "--normal-bg": "rgba(10, 10, 10, 0.6)",
           "--normal-text": "var(--ink)",
           "--normal-border": "rgba(255,255,255,0.08)",
           "--border-radius": "var(--radius)",
         } as React.CSSProperties
       }
       toastOptions={{
+        // Inline, so sonner's own toast styles can't win over the blur.
+        style: { backdropFilter: "blur(32px) saturate(180%)", WebkitBackdropFilter: "blur(32px) saturate(180%)" },
         classNames: {
           toast: "cn-toast !shadow-[0_18px_40px_-12px_rgba(0,0,0,0.85)]",
           description: "!text-soft",

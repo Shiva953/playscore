@@ -58,7 +58,7 @@ export function LiquidityPanel({ player }: { player: PlayerDetail }) {
           <IlCalculator ticker={player.ticker} />
         </div>
       </div>
-      <p className="text-xs text-soft">
+      <p className="text-[0.78125rem] text-soft">
         You earn 0.25% of every swap (proposed), added to the pool. Fees and APR
         use demo trading volume, far above modelled turnover: at 5% weekly
         turnover a 0.25% fee yields only about 1.3% a year. You also earn
@@ -96,7 +96,7 @@ function AddLiquidity({ player }: { player: PlayerDetail }) {
             <TabsTrigger value="zap">USDC only</TabsTrigger>
           </TabsList>
           <TabsContent value={mode} className="flex flex-col gap-3">
-            <p className="text-xs text-soft">
+            <p className="text-[0.78125rem] text-soft">
               {mode === "pair"
                 ? `Add USDC and ${player.ticker} together at the pool ratio.`
                 : `We swap half your USDC into ${player.ticker} first (fees apply), then add both.`}
@@ -114,7 +114,7 @@ function AddLiquidity({ player }: { player: PlayerDetail }) {
             </div>
             {quote ? (
               <KeyValue
-                className="rounded-2xl bg-raised/50 px-4 py-3 text-xs"
+                className="rounded-2xl border border-edge px-4 py-3 text-[0.78125rem]"
                 rows={[
                   [
                     mode === "pair"
@@ -207,7 +207,7 @@ function YourLp({ player }: { player: PlayerDetail }) {
             </ActionButton>
           ))}
         </div>
-        <p className="text-xs text-soft">
+        <p className="text-[0.78125rem] text-soft">
           If the price moved, you get back more of one side than you put in.
           Withdrawn tokens keep their hold age.
         </p>
@@ -225,7 +225,7 @@ export function IlCalculator({ ticker }: { ticker: string }) {
         <CardTitle>Impermanent loss</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <p className="text-xs text-soft">
+        <p className="text-[0.78125rem] text-soft">
           If {ticker}&apos;s price moves, an LP ends up holding less of
           whichever side rose.
         </p>
@@ -238,12 +238,12 @@ export function IlCalculator({ ticker }: { ticker: string }) {
             onValueChange={(v) => setMove(v[0] ?? 0)}
             aria-label="Price change"
           />
-          <span className="num w-16 text-right text-sm">
+          <span className="num w-16 text-right text-[0.90625rem]">
             {move > 0 ? "+" : ""}
             {move}%
           </span>
         </div>
-        <p className="text-sm">
+        <p className="text-[0.90625rem]">
           <span className="num text-lg font-semibold">
             {formatPct(il, { decimals: 1 })}
           </span>{" "}

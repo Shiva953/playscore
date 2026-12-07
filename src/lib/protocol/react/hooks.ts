@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createElement, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createElement, useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { OrbLink } from "@/components/common/orb-link";
 import { errorMessage, isProtocolError } from "../errors";
@@ -9,6 +9,7 @@ import type { ClaimMode, PlayerFilter, PriceRange, RoundState, SignInInput, Valu
 import { qk } from "./keys";
 import { useProtocolClient } from "./provider";
 import { useUi } from "./ui-store";
+import { play, type SoundName } from "@/lib/sounds";
 
 // ------------------------------------------------------------ reads
 
@@ -176,12 +177,16 @@ export function useSend() {
 
 // ------------------------------------------------------------ actions
 
-function useAction<V, R extends { summary: string; signature?: string } = { summary: string; signature?: string }>(fn: (v: V) => Promise<R>, opts: { success?: (r: R, v: V) => string | null } = {}) {
+function useAction<V, R extends { summary: string; signature?: string } = { summary: string; signature?: string }>(
+  fn: (v: V) => Promise<R>,
+  opts: { success?: (r: R, v: V) => string | null; sound?: SoundName } = {}
+) {
   const qc = useQueryClient();
   const openSignIn = useUi((s) => s.openSignIn);
   return useMutation({
     mutationFn: fn,
     onSuccess: (r, v) => {
+      if (opts.sound) play(opts.sound);
       const msg = opts.success ? opts.success(r, v) : r.summary;
       // On-chain actions carry their signature: the toast links to it on Orb.
       if (msg) toast.success(msg, r.signature ? { description: createElement(OrbLink, { signature: r.signature }), duration: 8_000 } : undefined);
@@ -192,6 +197,7 @@ function useAction<V, R extends { summary: string; signature?: string } = { summ
         openSignIn();
         return;
       }
+      if (opts.sound) play("fail");
       toast.error(errorMessage(e));
     },
   });
@@ -200,12 +206,12 @@ function useAction<V, R extends { summary: string; signature?: string } = { summ
 /** `silent`: the caller shows its own result (the ticket's receipt), so no success toast. Errors still toast. */
 export function useBuy({ silent = false }: { silent?: boolean } = {}) {
   const c = useProtocolClient();
-  return useAction((v: { id: string; usdc: number }) => c.buy(v.id, v.usdc), silent ? { success: () => null } : {});
+  return useAction((v: { id: string; usdc: number }) => c.buy(v.id, v.usdc), silent ? { success: () => null, sound: "fill" } : { sound: "fill" });
 }
 
 export function useSell({ silent = false }: { silent?: boolean } = {}) {
   const c = useProtocolClient();
-  return useAction((v: { id: string; input: { usdc: number } | { tokens: number } }) => c.sell(v.id, v.input), silent ? { success: () => null } : {});
+  return useAction((v: { id: string; input: { usdc: number } | { tokens: number } }) => c.sell(v.id, v.input), silent ? { success: () => null, sound: "fill" } : { sound: "fill" });
 }
 
 export function usePlaceLimit() {

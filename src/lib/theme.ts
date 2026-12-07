@@ -18,16 +18,16 @@ export interface ChartTheme {
 }
 
 const FALLBACK: Record<string, string> = {
-  "--faint": "#929292",
-  "--grid": "#232323",
-  "--ink": "#f3f3f3",
-  "--soft": "#b7b7b7",
-  "--control": "#3e3e3e",
-  "--up": "#46ec86",
-  "--down": "#ff6362",
+  "--faint": "#9598a0",
+  "--grid": "#14161b",
+  "--ink": "#f2f3f6",
+  "--soft": "#bbbdc4",
+  "--control": "#35383e",
+  "--up": "#75d96b",
+  "--down": "#f86d57",
   "--brand": "#ffcc5f",
-  "--surface": "#0a0a0a",
-  "--raised": "#2a2a2a",
+  "--surface": "#151516",
+  "--raised": "#151515",
 };
 
 function alpha(hex: string, a: number): string {

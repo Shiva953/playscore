@@ -30,7 +30,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
       aria-label={scrolls ? (props["aria-label"] ?? "Table, scrolls sideways") : undefined}
       className="relative w-full overflow-x-auto overscroll-x-contain rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
     >
-      <table data-slot="table" className={cn("num w-full caption-bottom text-sm", className)} {...props} />
+      <table data-slot="table" className={cn("num w-full caption-bottom text-[0.90625rem]", className)} {...props} />
     </div>
   )
 }
@@ -51,7 +51,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   return (
     <tr
       data-slot="table-row"
-      className={cn("border-b border-rule transition-colors duration-150 has-aria-expanded:bg-raised/40 data-[state=selected]:bg-raised", className)}
+      className={cn("border-b border-rule transition-colors duration-150 has-aria-expanded:bg-white/[0.03] data-[state=selected]:bg-raised", className)}
       {...props}
     />
   )
@@ -62,7 +62,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-9 px-3 text-left align-middle text-xs font-normal text-faint [&:not(:first-child)]:whitespace-nowrap first:pl-0 last:pr-0 [&:has([role=checkbox])]:pr-0",
+        "h-9 px-3 text-left align-middle text-[0.78125rem] font-normal text-faint [&:not(:first-child)]:whitespace-nowrap first:pl-0 last:pr-0 [&:has([role=checkbox])]:pr-0",
         className
       )}
       {...props}
@@ -81,7 +81,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
 }
 
 function TableCaption({ className, ...props }: React.ComponentProps<"caption">) {
-  return <caption data-slot="table-caption" className={cn("mt-4 text-sm text-faint", className)} {...props} />
+  return <caption data-slot="table-caption" className={cn("mt-4 text-[0.90625rem] text-faint", className)} {...props} />
 }
 
 export { Table, TableHeader, TableBody, TableFooter, TableHead, TableRow, TableCell, TableCaption }

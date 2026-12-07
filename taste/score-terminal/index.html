@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · score trade terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600&display=swap">
+<style>
+  :root { --canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1); }
+  :root {
+    --taste-ground: #0a0a0a;
+    --taste-ink: #f2f3f6;
+    --taste-ink-soft: #bbbdc4;
+    --taste-ink-faint: #9598a0;
+    --taste-line: rgba(255, 255, 255, 0.08);
+    --taste-control: #35383e;
+    --taste-up: #75d96b;
+    --taste-down: #f86d57;
+    --taste-accent: #ffcc5f;
+    --taste-bid: #122913;
+    --taste-ask: #391713;
+    --taste-sans: "Barlow", system-ui, sans-serif;
+    --taste-figures: "Barlow Condensed", "Barlow", system-ui, sans-serif;
+    --taste-ease: cubic-bezier(0.23, 1, 0.32, 1);
+    --taste-radius: 16px;
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · score trade terminal
+Source:   the app's own trade terminal, /trade/bellingham at 1440×900 (mock backend) · captured 6 Dec 2026; values read from globals.css
+Feels:    a night match on a trading screen: black ground, three quiet greys, and the only colour is money moving
+Rules:    - Ground #0a0a0a only; ink #f2f3f6 / #bbbdc4 / #9598a0; panels have no fill, just a 1px white-8% edge
+          - Figures Barlow Condensed 600, +0.005em, tabular: price 32/32, market facts 22/22; all else Barlow 400–600, 12.5–15.5px
+          - Colour is meaning: up #75d96b, down #f86d57, gold #ffcc5f only on the main action and money you earned
+          - Radius 3 in the book, 8 on inputs, 16 on cards, 20 on dialogs, full on pills; depth bars square, 1px ground between rows
+          - Numbers spring from the value on screen (≈500ms, no bounce); flashes are colour-only, 900ms; UI moves 150ms ease (.23,1,.32,1)
+          - Blur only where something passes behind: overlays black 60% + blur 32px saturate 180%; bars black 55% + blur 20px
+Swaps:    none (Barlow and Barlow Condensed are OFL, loaded from Google Fonts)
+Avoid:    grey or blue-grey card fills (#16171a, #1c1e23), white glows, gold as decoration, weights above 600, bouncy springs
+source.png is the reference: not committed, remove it before sharing
+-->
+
+<template id="source" data-name="Source · the trade terminal, 1440×900" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink-faint); font: 12.5px/1.5 var(--taste-sans); }
+    img { display: block; width: 100%; height: auto; }
+    p { margin: 0; padding: 10px 14px; }
+  </style>
+  <img src="source.png" alt="The score trade terminal: watchlist, market bar with price and facts, chart, order book and order ticket">
+  <p>/trade/bellingham · 1440×900 desktop · mock backend · 6 Dec 2026</p>
+</template>
+
+<template id="palette" data-name="Palette · black ground, three greys, money colours" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-sans); }
+    .wrap { padding: 28px; }
+    .strip { display: flex; height: 120px; border-radius: 10px; overflow: hidden; outline: 1px solid var(--taste-line); }
+    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 20px; }
+    .keys i { display: block; width: 14px; height: 14px; border-radius: 4px; margin-bottom: 8px; outline: 1px solid var(--taste-line); }
+    .hex { font-variant-numeric: tabular-nums; }
+    .role { color: var(--taste-ink-faint); }
+  </style>
+  <div class="wrap">
+    <div class="strip" role="img" aria-label="Colour shares across the terminal">
+      <div style="flex:70;background:#0a0a0a"></div><div style="flex:7;background:#122913"></div><div style="flex:6;background:#391713"></div><div style="flex:5;background:#bbbdc4"></div><div style="flex:4;background:#f2f3f6"></div><div style="flex:3;background:#9598a0"></div><div style="flex:2;background:#f86d57"></div><div style="flex:2;background:#75d96b"></div><div style="flex:1;background:#ffcc5f"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#0a0a0a"></i><span class="hex">#0a0a0a</span><div class="role">ground · every page, never retinted</div></div>
+      <div><i style="background:#f2f3f6"></i><span class="hex">#f2f3f6</span><div class="role">ink · figures, tickers, titles</div></div>
+      <div><i style="background:#bbbdc4"></i><span class="hex">#bbbdc4</span><div class="role">soft · names, body, sizes</div></div>
+      <div><i style="background:#9598a0"></i><span class="hex">#9598a0</span><div class="role">faint · labels, column heads</div></div>
+      <div><i style="background:#75d96b"></i><span class="hex">#75d96b</span><div class="role">up · bids, gains, buys</div></div>
+      <div><i style="background:#f86d57"></i><span class="hex">#f86d57</span><div class="role">down · asks, losses, sells</div></div>
+      <div><i style="background:#122913"></i><span class="hex">#122913</span><div class="role">bid depth fill</div></div>
+      <div><i style="background:#391713"></i><span class="hex">#391713</span><div class="role">ask depth fill</div></div>
+      <div><i style="background:#ffcc5f"></i><span class="hex">#ffcc5f</span><div class="role">gold · main action, earnings</div></div>
+      <div><i style="background:rgba(255,255,255,.08)"></i><span class="hex">white 8%</span><div class="role">edge · cards, panes</div></div>
+      <div><i style="background:#35383e"></i><span class="hex">#35383e</span><div class="role">control · input edges</div></div>
+      <div><i style="background:rgba(10,10,10,.6)"></i><span class="hex">black 60%</span><div class="role">overlay glass, blurred</div></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · Barlow for words, Barlow Condensed for figures" data-w="600">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); }
+    .fam { padding: 28px; display: grid; grid-template-columns: auto 1fr; gap: 6px 28px; align-items: end; border-bottom: 1px solid var(--taste-line); }
+    .aa { font-size: 104px; line-height: .8; font-weight: 500; }
+    .set { font-size: 15px; line-height: 22px; color: var(--taste-ink-soft); word-break: break-all; }
+    .weights { grid-column: 1 / -1; margin-top: 18px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--taste-line); font-size: 21px; }
+    .weights div:last-child { border-bottom: 0; }
+    .weights span { font: 400 12.5px/1 "Barlow", sans-serif; color: var(--taste-ink-faint); }
+    .name { grid-column: 1 / -1; margin-top: 4px; font: 400 12.5px/1.5 "Barlow", sans-serif; color: var(--taste-ink-faint); }
+    .b { font-family: "Barlow", sans-serif; }
+    .c { font-family: "Barlow Condensed", sans-serif; letter-spacing: 0.005em; font-variant-numeric: tabular-nums; }
+  </style>
+  <div class="fam b">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="weights">
+      <div style="font-weight:600">$JB5 Jude Bellingham <span>600 · tickers, emphasis</span></div>
+      <div style="font-weight:500">Positions Open orders <span>500 · nav, tabs, buttons</span></div>
+      <div style="font-weight:400">Sign in to see positions <span>400 · body, labels, names</span></div>
+    </div>
+    <div class="name">Barlow · OFL</div>
+  </div>
+  <div class="fam c">
+    <div class="aa" style="font-weight:600">$0.01</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 $ % + − .</div>
+    <div class="weights">
+      <div style="font-weight:600;font-size:26px">$81.3K $72.5K −3.82% <span>600 · prices, market facts, Buy/Sell</span></div>
+    </div>
+    <div class="name">Barlow Condensed · OFL · one weight, always tabular</div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · price to column head" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: 1fr 240px; align-items: baseline; gap: 24px; padding: 13px 28px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 28px; }
+    .row:last-child { padding-bottom: 28px; }
+    .label { font-size: 12px; line-height: 16px; color: var(--taste-ink-faint); font-variant-numeric: tabular-nums; }
+    .fig { font-family: var(--taste-figures); letter-spacing: 0.005em; font-variant-numeric: tabular-nums; font-weight: 600; }
+  </style>
+  <div class="row"><span style="font-size:32px;line-height:32px;font-weight:600;font-family:var(--taste-figures)">Matchday 2878</span><span class="label">page title · Condensed 600 · 32/36 · 0</span></div>
+  <div class="row"><span class="fig" style="font-size:32px;line-height:32px;color:var(--taste-down)">$0.01016</span><span class="label">price · Condensed 600 · 32/32 · +0.005em</span></div>
+  <div class="row"><span class="fig" style="font-size:22px;line-height:22px">$81.3K</span><span class="label">market fact · Condensed 600 · 22/22</span></div>
+  <div class="row"><span class="fig" style="font-size:20px;line-height:20px;color:var(--taste-up)">$0.01016</span><span class="label">book mid · Condensed 600 · 20/20</span></div>
+  <div class="row"><span style="font-size:18px;line-height:22.5px;font-weight:600">$JB5</span><span class="label">ticker in the bar · Barlow 600 · 18/22.5</span></div>
+  <div class="row"><span style="font-size:15.5px;line-height:23px;color:var(--taste-ink-soft)">Hold before kickoff to earn this round.</span><span class="label">body · Barlow 400 · 15.5/23</span></div>
+  <div class="row"><span style="font-size:14.5px;line-height:21.75px;font-weight:500">Positions</span><span class="label">tab, nav · Barlow 500 · 14.5/21.75</span></div>
+  <div class="row"><span style="font-size:13.5px;line-height:20.25px">4,581 &nbsp; $47.95</span><span class="label">table cell · Barlow 400 · 13.5/20.25 · tabular</span></div>
+  <div class="row"><span style="font-size:12.5px;line-height:12.5px;color:var(--taste-ink-faint)">24h volume</span><span class="label">label, column head · Barlow 400 · 12.5/12.5</span></div>
+</template>
+
+<template id="signature" data-name="Signature · market bar over a live order book" data-w="960">
+  <style>
+    :host { display: block; position: relative; background: var(--taste-ground); color: var(--taste-ink); font: 13.5px/1.5 var(--taste-sans); overflow: hidden; }
+    :host::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: radial-gradient(46% 58% at 98% -12%, rgba(205,218,255,.07), transparent 70%), radial-gradient(80% 50% at 50% 120%, rgba(117,217,107,.085), transparent 72%); }
+    .fig { font-family: var(--taste-figures); font-weight: 600; letter-spacing: .005em; font-variant-numeric: tabular-nums; }
+    .bar { position: relative; display: flex; align-items: center; gap: 28px; height: 76px; padding: 0 20px; border-bottom: 1px solid rgba(255,255,255,.075); }
+    .who { display: flex; align-items: center; gap: 12px; }
+    .kit { width: 44px; height: 44px; border-radius: 12px; background: #f4f1e8; display: grid; place-items: center; }
+    .kit svg { width: 30px; height: 30px; }
+    .t { font-size: 18px; line-height: 1.25; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .pos { font: 600 11.5px/1 var(--taste-sans); padding: 4px 6px; border-radius: 6px; background: oklch(0.29 0.052 190); color: oklch(0.82 0.07 190); }
+    .n { color: var(--taste-ink-soft); font-size: 14.5px; }
+    .price { font-size: 32px; line-height: 1; transition: color 900ms var(--taste-ease); }
+    dl { margin: 0 0 0 auto; display: flex; gap: 36px; }
+    dt { color: var(--taste-ink-faint); font-size: 12.5px; line-height: 1; margin-bottom: 8px; }
+    dd { margin: 0; font-size: 22px; line-height: 1; }
+    .body { position: relative; display: grid; grid-template-columns: 1fr 300px; }
+    .chart { border-right: 1px solid rgba(255,255,255,.075); padding: 16px 20px; }
+    .chart svg { width: 100%; height: 360px; display: block; }
+    .book { font-size: 13.5px; }
+    .head, .row { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; padding: 0 12px; }
+    .head { height: 32px; font-size: 12.5px; color: var(--taste-ink-faint); }
+    .row { position: relative; height: 28px; }
+    .row b { position: absolute; top: 1px; right: 0; bottom: 0; left: 0; transform-origin: right; transition: transform 300ms var(--taste-ease); }
+    .row span { position: relative; } .row span + span { text-align: right; }
+    .ask b { background: var(--taste-ask); } .bid b { background: var(--taste-bid); }
+    .ask .p { color: var(--taste-down); } .bid .p { color: var(--taste-up); }
+    .sz { color: var(--taste-ink); } .tot { color: var(--taste-ink-soft); }
+    .mid { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 12px; border-block: 1px solid rgba(255,255,255,.075); }
+    .mid .fig { font-size: 20px; line-height: 1; transition: color 900ms var(--taste-ease); }
+    .spread { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--taste-ink-soft); }
+    .spread i { font-style: normal; padding: 2px 6px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+    .press { padding: 12px 12px 4px; font-size: 12.5px; }
+    .press div:first-child { display: flex; justify-content: space-between; margin-bottom: 8px; }
+    .track { height: 4px; border-radius: 99px; background: var(--taste-down); overflow: hidden; }
+    .track b { display: block; height: 100%; background: var(--taste-up); transform-origin: left; transition: transform 300ms var(--taste-ease); }
+    .pause { position: absolute; right: 12px; bottom: 10px; font: 12px var(--taste-sans); background: none; border: 0; color: var(--taste-ink-faint); cursor: pointer; }
+    .pause:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; border-radius: 2px; }
+    @media (prefers-reduced-motion: reduce) { .row b, .track b, .price, .mid .fig { transition: none; } }
+  </style>
+  <div class="bar">
+    <div class="who">
+      <div class="kit" aria-hidden="true"><svg viewBox="0 0 30 30"><path d="M9 4l-6 4 3 6 3-2v14h12V12l3 2 3-6-6-4c-1 2-3 3-6 3S10 6 9 4z" fill="#fff" stroke="#c9c3b2"/><text x="15" y="21" text-anchor="middle" font-family="Barlow Condensed" font-weight="600" font-size="9" fill="#1b1b1b">8</text></svg></div>
+      <div><div class="t">$RV8 <span class="pos">MID</span></div><div class="n">Rui Valente · Lisboa Athletic</div></div>
+    </div>
+    <span class="fig price" data-price>$0.02140</span>
+    <dl>
+      <div><dt>24h change</dt><dd class="fig" data-chg style="color:var(--taste-up)">+4.12%</dd></div>
+      <div><dt>Market cap</dt><dd class="fig">$171K</dd></div>
+      <div><dt>24h volume</dt><dd class="fig">$96.4K</dd></div>
+      <div><dt>Pool depth</dt><dd class="fig">$52.0K</dd></div>
+    </dl>
+  </div>
+  <div class="body">
+    <div class="chart">
+      <svg viewBox="0 0 600 360" preserveAspectRatio="none" role="img" aria-label="Price line over six days, rising at the end">
+        <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#75d96b" stop-opacity=".14"/><stop offset="1" stop-color="#75d96b" stop-opacity="0"/></linearGradient></defs>
+        <g data-vol></g>
+        <path data-area fill="url(#sg)"/>
+        <path data-line fill="none" stroke="#75d96b" stroke-width="2" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="book" role="table" aria-label="Order book for $RV8">
+      <div class="head" role="row"><span role="columnheader">Price</span><span role="columnheader" style="text-align:right">Size</span><span role="columnheader" style="text-align:right">Total</span></div>
+      <div data-asks></div>
+      <div class="mid" role="row"><span class="fig" data-mid role="cell">$0.02140</span><span class="spread" role="cell"><i>Spread</i>1.00%</span></div>
+      <div data-bids></div>
+    </div>
+  </div>
+  <div class="press" style="position:relative;margin-left:auto;width:300px"><div><span style="color:var(--taste-up)">Buy <span data-bp>58%</span></span><span style="color:var(--taste-down)"><span data-sp>42%</span> Sell</span></div><div class="track"><b data-share></b></div></div>
+  <button class="pause" type="button" style="right:auto;left:20px">Pause</button>
+</template>
+<script>
+  taste.setup('signature', (root) => {
+    const $ = (s) => root.querySelector(s)
+    const asks = $('[data-asks]'), bids = $('[data-bids]'), btn = $('.pause')
+    const mk = (side) => { const r = document.createElement('div'); r.className = 'row ' + side; r.setAttribute('role', 'row'); r.innerHTML = '<b></b><span class="p" role="cell"></span><span class="sz" role="cell"></span><span class="tot" role="cell"></span>'; return r }
+    const A = Array.from({ length: 6 }, () => asks.appendChild(mk('ask'))), B = Array.from({ length: 6 }, () => bids.appendChild(mk('bid')))
+    // A price walk drawn once, then extended a step at a time.
+    let pts = [], p = 0.0196
+    for (let i = 0; i < 60; i++) { p *= 1 + (Math.sin(i * 0.7) * 0.012 + (i > 44 ? 0.006 : 0) + (Math.random() - 0.5) * 0.01); pts.push(p) }
+    let price = pts.at(-1), last = price
+    const fmt = (v) => '$' + v.toFixed(5)
+    const draw = () => {
+      const min = Math.min(...pts) * 0.98, max = Math.max(...pts) * 1.02
+      const X = (i) => (i / (pts.length - 1)) * 600, Y = (v) => 270 - ((v - min) / (max - min)) * 250
+      const d = pts.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join('')
+      $('[data-line]').setAttribute('d', d); $('[data-area]').setAttribute('d', d + 'L600 270L0 270Z')
+      $('[data-vol]').innerHTML = pts.map((v, i) => { const h = 20 + ((i * 37) % 50); const up = i === 0 || v >= pts[i - 1]; return `<rect x="${X(i) - 3.5}" y="${360 - h}" width="7" height="${h}" fill="${up ? '#75d96b' : '#f86d57'}" opacity=".35"/>` }).join('')
+      let cum = 0; const tot = []
+      for (let i = 0; i < 6; i++) { cum += 4500 + i * 37 + Math.random() * 120; tot.push(cum) }
+      const max2 = cum * 1.02
+      A.forEach((r, i) => { const k = 5 - i, px = price * (1 + 0.005 * (k + 1)), s = tot[k] - (tot[k - 1] || 0); r.children[1].textContent = fmt(px); r.children[2].textContent = Math.round(s).toLocaleString(); r.children[3].textContent = '$' + (s * px).toFixed(2); r.children[0].style.transform = `scaleX(${tot[k] / max2})` })
+      B.forEach((r, i) => { const px = price * (1 - 0.005 * (i + 1)), s = tot[i] - (tot[i - 1] || 0); r.children[1].textContent = fmt(px); r.children[2].textContent = Math.round(s).toLocaleString(); r.children[3].textContent = '$' + (s * px).toFixed(2); r.children[0].style.transform = `scaleX(${tot[i] / max2})` })
+      const up = price >= last, col = up ? 'var(--taste-up)' : 'var(--taste-down)'
+      for (const el of [$('[data-price]'), $('[data-mid]')]) { el.textContent = fmt(price); el.style.color = col }
+      const share = 0.45 + Math.random() * 0.2
+      $('[data-share]').style.transform = `scaleX(${share})`; $('[data-bp]').textContent = Math.round(share * 100) + '%'; $('[data-sp]').textContent = Math.round((1 - share) * 100) + '%'
+    }
+    draw()
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { btn.hidden = true; return }
+    let paused = false
+    const id = setInterval(() => { if (paused) return; last = price; price *= 1 + (Math.random() - 0.45) * 0.012; pts = pts.slice(1).concat(price); draw() }, 1600)
+    btn.addEventListener('click', () => { paused = !paused; btn.textContent = paused ? 'Play' : 'Pause' })
+    return () => clearInterval(id)
+  })
+</script>
+
+<template id="buttons" data-name="Button · gold primary and edge secondary, every state" data-w="600">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); }
+    .grid { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 14px 14px; padding: 28px; align-items: center; }
+    .label { font-size: 12px; color: var(--taste-ink-faint); }
+    button { font: 600 15.5px/1 var(--taste-sans); border: 0; border-radius: 999px; height: 44px; padding: 0 20px; cursor: pointer; transition: transform 150ms var(--taste-ease), background-color 150ms var(--taste-ease), color 150ms var(--taste-ease); }
+    .primary { color: #0a0a0a; background: var(--taste-accent); } .primary:hover, .primary.is-hover { background: #ffdd98; }
+    .secondary { font-weight: 500; color: var(--taste-ink); background: transparent; box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .secondary:hover, .secondary.is-hover { background: rgba(255,255,255,.04); }
+    .buy { color: #0a0a0a; background: var(--taste-up); } .buy:hover, .buy.is-hover { background: #91eb87; }
+    button:active, button.is-press { transform: scale(.97); }
+    button:focus-visible, button.is-focus { outline: 2px solid rgba(242,243,246,.5); outline-offset: 2px; }
+    button:disabled, button.is-off { opacity: .4; cursor: default; transform: none; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="grid">
+    <span class="label">rest</span><span class="label">hover</span><span class="label">press</span><span class="label">focus</span><span class="label">disabled</span>
+    <button class="primary" type="button">Claim $42.10</button><button class="primary is-hover" type="button">Claim $42.10</button><button class="primary is-press" type="button">Claim $42.10</button><button class="primary is-focus" type="button">Claim $42.10</button><button class="primary is-off" type="button" disabled>Claim $42.10</button>
+    <button class="buy" type="button">Buy $RV8</button><button class="buy is-hover" type="button">Buy $RV8</button><button class="buy is-press" type="button">Buy $RV8</button><button class="buy is-focus" type="button">Buy $RV8</button><button class="buy is-off" type="button" disabled>Buy $RV8</button>
+    <button class="secondary" type="button">Sign in</button><button class="secondary is-hover" type="button">Sign in</button><button class="secondary is-press" type="button">Sign in</button><button class="secondary is-focus" type="button">Sign in</button><button class="secondary is-off" type="button" disabled>Sign in</button>
+  </div>
+</template>
+
+<template id="tabs" data-name="Tabs · Buy and Sell, Market and Limit" data-w="380">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 28px; display: grid; gap: 18px; }
+    .seg { display: flex; height: 44px; padding: 4px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .seg button { flex: 1; border: 0; background: none; border-radius: 999px; font: 600 16px/1 var(--taste-figures); letter-spacing: .005em; color: var(--taste-ink-soft); cursor: pointer; transition: background-color 150ms var(--taste-ease), color 150ms var(--taste-ease); }
+    .seg button:hover { color: var(--taste-ink); }
+    .seg button[aria-pressed="true"].b { background: #173614; color: var(--taste-up); box-shadow: inset 0 0 0 1px rgba(117,217,107,.3); }
+    .seg button[aria-pressed="true"].s { background: #4e1b13; color: var(--taste-down); box-shadow: inset 0 0 0 1px rgba(248,109,87,.3); }
+    .type { display: flex; gap: 16px; font-size: 13.5px; }
+    .type button { height: 28px; border: 0; background: none; padding: 0; font: 500 13.5px/1 var(--taste-sans); color: var(--taste-ink-soft); border-bottom: 2px solid transparent; cursor: pointer; transition: color 150ms var(--taste-ease); }
+    .type button:hover { color: var(--taste-ink); }
+    .type button[aria-pressed="true"] { color: var(--taste-ink); border-color: var(--taste-ink); }
+    button:focus-visible { outline: 2px solid rgba(242,243,246,.5); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none !important; } }
+  </style>
+  <div class="wrap">
+    <div class="seg" role="group" aria-label="Side"><button class="b" type="button" aria-pressed="true">Buy</button><button class="s" type="button" aria-pressed="false">Sell</button></div>
+    <div class="type" role="group" aria-label="Order type"><button type="button" aria-pressed="true">Market</button><button type="button" aria-pressed="false">Limit</button></div>
+  </div>
+</template>
+<script>
+  taste.setup('tabs', (root) => {
+    for (const g of root.querySelectorAll('[role="group"]')) g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; for (const x of g.children) x.setAttribute('aria-pressed', String(x === b)) })
+  })
+</script>
+
+<template id="amount" data-name="Input · You pay, with presets" data-w="380">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 28px; display: grid; gap: 10px; }
+    label { font-size: 13.5px; color: var(--taste-ink-soft); display: flex; justify-content: space-between; }
+    label span { color: var(--taste-ink-faint); }
+    .field { display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 16px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--taste-control); transition: box-shadow 150ms var(--taste-ease); }
+    .field:focus-within { box-shadow: inset 0 0 0 1px var(--taste-ink-faint); }
+    .field b { font: 600 26px/1 var(--taste-figures); color: var(--taste-ink-faint); }
+    input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--taste-ink); font: 600 28px/1 var(--taste-figures); letter-spacing: .005em; font-variant-numeric: tabular-nums; }
+    input::placeholder { color: var(--taste-ink-faint); }
+    .pre { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .pre button { height: 36px; border: 0; border-radius: 999px; background: #122913; color: var(--taste-up); font: 600 15px/1 var(--taste-figures); cursor: pointer; transition: background-color 150ms var(--taste-ease), transform 150ms var(--taste-ease); }
+    .pre button:hover { background: #173614; } .pre button:active { transform: scale(.97); }
+    .pre button:focus-visible { outline: 2px solid rgba(242,243,246,.5); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .pre button, .field { transition: none; } }
+  </style>
+  <div class="wrap">
+    <label for="pay">You pay <span>Cash $510.00</span></label>
+    <div class="field"><b aria-hidden="true">$</b><input id="pay" inputmode="decimal" placeholder="0" autocomplete="off"></div>
+    <div class="pre"><button type="button">$25</button><button type="button">$50</button><button type="button">$100</button><button type="button">$250</button></div>
+  </div>
+</template>
+<script>
+  taste.setup('amount', (root) => {
+    const i = root.querySelector('input')
+    root.querySelector('.pre').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) i.value = b.textContent.slice(1) })
+  })
+</script>
+
+<template id="row" data-name="List row · watchlist rest, hover, selected" data-w="300">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13.5px/1.5 var(--taste-sans); }
+    ul { list-style: none; margin: 0; padding: 12px 6px; }
+    a { display: grid; grid-template-columns: 36px 1fr auto; gap: 10px; align-items: center; height: 48px; padding: 0 10px; border-radius: 8px; color: inherit; text-decoration: none; transition: background-color 150ms var(--taste-ease); }
+    a:hover, a.is-hover { background: rgba(255,255,255,.04); }
+    a[aria-current] { background: rgba(255,255,255,.055); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+    a:focus-visible { outline: 2px solid rgba(242,243,246,.5); outline-offset: -2px; }
+    .k { width: 32px; height: 32px; border-radius: 9px; }
+    .t { font-weight: 600; } .n { color: var(--taste-ink-soft); font-size: 12.5px; line-height: 1.3; }
+    .r { text-align: right; font-variant-numeric: tabular-nums; }
+    .r div:last-child { font-size: 12.5px; }
+    .note { padding: 0 16px 14px; font-size: 12px; color: var(--taste-ink-faint); display: flex; justify-content: space-between; }
+    @media (prefers-reduced-motion: reduce) { a { transition: none; } }
+  </style>
+  <ul>
+    <li><a href="#" aria-current="page"><span class="k" style="background:linear-gradient(90deg,#c8102e 50%,#f4f1e8 50%)" aria-hidden="true"></span><span><div class="t">$RV8</div><div class="n">Rui Valente</div></span><span class="r"><div>$0.02140</div><div style="color:var(--taste-up)">+4.1%</div></span></a></li>
+    <li><a href="#" class="is-hover"><span class="k" style="background:repeating-linear-gradient(90deg,#1d4ed8 0 6px,#f4f1e8 6px 12px)" aria-hidden="true"></span><span><div class="t">$TM9</div><div class="n">Tomás Moreira</div></span><span class="r"><div>$0.01877</div><div style="color:var(--taste-down)">−2.6%</div></span></a></li>
+    <li><a href="#"><span class="k" style="background:#14532d" aria-hidden="true"></span><span><div class="t">$IO4</div><div class="n">Ilan Ortega</div></span><span class="r"><div>$0.00912</div><div style="color:var(--taste-ink-soft)">71% bonded</div></span></a></li>
+  </ul>
+  <div class="note"><span>selected</span><span>hover</span><span>rest</span></div>
+</template>
+<script>taste.setup('row', (root) => { root.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault())) })</script>
+
+<template id="motion" data-name="Motion · a price springs to its new value and flashes its side" data-w="420" data-h="220">
+  <style>
+    :host { display: block; position: relative; height: 100%; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 40px 32px; display: grid; gap: 10px; }
+    .l { font-size: 12.5px; color: var(--taste-ink-faint); }
+    .v { font: 600 48px/1 var(--taste-figures); letter-spacing: .005em; font-variant-numeric: tabular-nums; }
+    .flash-up { animation: fu 900ms var(--taste-ease); } .flash-down { animation: fd 900ms var(--taste-ease); }
+    @keyframes fu { from { color: var(--taste-up); } } @keyframes fd { from { color: var(--taste-down); } }
+    @media (prefers-reduced-motion: reduce) { .flash-up, .flash-down { animation: none; } }
+    .pause { position: absolute; right: 12px; bottom: 10px; font: 12px var(--taste-sans); background: none; border: 0; color: var(--taste-ink-faint); cursor: pointer; }
+    .pause:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; border-radius: 2px; }
+  </style>
+  <div class="wrap"><span class="l">Market cap</span><span class="v" data-v>$171.0K</span></div>
+  <button class="pause" type="button">Pause</button>
+</template>
+<script>
+  taste.setup('motion', (root) => {
+    const el = root.querySelector('[data-v]'), btn = root.querySelector('.pause')
+    const fmt = (n) => '$' + n.toFixed(1) + 'K'
+    let shown = 171, target = 171, from = 171, t0 = 0, raf = 0, paused = false
+    // A critically damped spring (no bounce) from the value on screen, ≈500ms, retargeting mid-flight.
+    const step = (t) => { const k = Math.min(1, (t - t0) / 500), e = 1 - (1 + 6 * k) * Math.exp(-6 * k); shown = from + (target - from) * Math.min(1, e / (1 - 7 * Math.exp(-6))); el.textContent = fmt(shown); if (k < 1) raf = requestAnimationFrame(step) }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { btn.hidden = true; return }
+    const move = () => {
+      if (paused) return
+      const next = target * (1 + (Math.random() - 0.45) * 0.06)
+      el.classList.remove('flash-up', 'flash-down'); void el.offsetWidth; el.classList.add(next >= target ? 'flash-up' : 'flash-down')
+      from = shown; target = next; t0 = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(step)
+    }
+    const id = setInterval(move, 1800)
+    btn.addEventListener('click', () => { paused = !paused; btn.textContent = paused ? 'Play' : 'Pause' })
+    return () => { clearInterval(id); cancelAnimationFrame(raf) }
+  })
+</script>
+
+<template id="depth" data-name="Corners and depth · book, input, card, dialog glass" data-w="680">
+  <style>
+    :host { display: block; position: relative; background: var(--taste-ground); color: var(--taste-ink); font: 12.5px/1.4 var(--taste-sans); overflow: hidden; }
+    .stage { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; padding: 28px; align-items: end; }
+    .busy { position: absolute; right: 0; top: 0; bottom: 0; width: 50%; background: repeating-linear-gradient(0deg, transparent 0 22px, rgba(255,255,255,.07) 22px 23px), radial-gradient(60% 80% at 70% 40%, rgba(117,217,107,.28), transparent 70%), radial-gradient(40% 60% at 30% 70%, rgba(248,109,87,.22), transparent 70%); }
+    .busy::after { content: "$0.02140 4,581 $47.95 $0.02130 4,615 $48.07 $0.02120 4,649 $48.19 $0.02110 4,684 $48.31 $0.02100 4,719 $48.43"; position: absolute; inset: 24px 16px 150px; overflow: hidden; color: rgba(242,243,246,.5); font: 600 18px/30px var(--taste-figures); word-spacing: 18px; }
+    .tile { position: relative; height: 120px; display: flex; flex-direction: column; justify-content: flex-end; padding: 12px; }
+    .tile span { color: var(--taste-ink-faint); }
+    .book { border-radius: 3px; background: var(--taste-bid); }
+    .input { border-radius: 8px; box-shadow: inset 0 0 0 1px var(--taste-control); }
+    .card { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .dialog { border-radius: 20px; background: rgba(10,10,10,.6); -webkit-backdrop-filter: blur(32px) saturate(180%); backdrop-filter: blur(32px) saturate(180%); border: 1px solid var(--taste-line); box-shadow: 0 24px 64px rgba(0,0,0,.6); }
+  </style>
+  <div class="busy" aria-hidden="true"></div>
+  <div class="stage">
+    <div class="tile book"><b>3</b><span>book depth · square fill</span></div>
+    <div class="tile input"><b>8</b><span>input · #35383e edge</span></div>
+    <div class="tile card"><b>16</b><span>card · no fill, 8% edge</span></div>
+    <div class="tile dialog"><b>20</b><span>dialog · black 60%, blur 32</span></div>
+  </div>
+</template>
+
+<template id="application" data-name="Application · price alert dialog" data-w="560">
+  <style>
+    :host { display: block; position: relative; background: var(--taste-ground); color: var(--taste-ink); font: 15.5px/1.5 var(--taste-sans); overflow: hidden; }
+    .page { position: absolute; inset: 0; padding: 22px 26px; color: rgba(242,243,246,.55); font: 600 22px/40px var(--taste-figures); word-spacing: 26px; }
+    .page::before { content: ""; position: absolute; inset: 0; background: radial-gradient(70% 60% at 80% 20%, rgba(117,217,107,.2), transparent 70%); }
+    .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+    .dlg { position: relative; margin: 44px auto; width: 380px; padding: 20px; border-radius: 20px; border: 1px solid var(--taste-line); background: rgba(10,10,10,.6); -webkit-backdrop-filter: blur(32px) saturate(180%); backdrop-filter: blur(32px) saturate(180%); box-shadow: 0 24px 64px rgba(0,0,0,.6); display: grid; gap: 16px; }
+    h2 { margin: 0; font: 600 18px/1.25 var(--taste-sans); }
+    p { margin: 0; color: var(--taste-ink-soft); font-size: 14.5px; text-wrap: pretty; }
+    .now { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; color: var(--taste-ink-faint); }
+    .now b { font: 600 22px/1 var(--taste-figures); color: var(--taste-ink); letter-spacing: .005em; }
+    .field { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 14px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--taste-control); }
+    .field:focus-within { box-shadow: inset 0 0 0 1px var(--taste-ink-faint); }
+    .field span { font: 600 22px/1 var(--taste-figures); color: var(--taste-ink-faint); }
+    input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--taste-ink); font: 600 24px/1 var(--taste-figures); font-variant-numeric: tabular-nums; }
+    .dir { display: flex; gap: 6px; }
+    .dir button { flex: 1; height: 36px; border: 0; border-radius: 999px; background: none; box-shadow: inset 0 0 0 1px var(--taste-line); color: var(--taste-ink-soft); font: 500 13.5px/1 var(--taste-sans); cursor: pointer; transition: color 150ms var(--taste-ease), background-color 150ms var(--taste-ease); }
+    .dir button[aria-pressed="true"].u { color: var(--taste-up); background: #122913; box-shadow: inset 0 0 0 1px rgba(117,217,107,.3); }
+    .dir button[aria-pressed="true"].d { color: var(--taste-down); background: #391713; box-shadow: inset 0 0 0 1px rgba(248,109,87,.3); }
+    .go { height: 44px; border: 0; border-radius: 999px; background: var(--taste-accent); color: #0a0a0a; font: 600 15.5px/1 var(--taste-sans); cursor: pointer; transition: background-color 150ms var(--taste-ease), transform 150ms var(--taste-ease); }
+    .go:hover { background: #ffdd98; } .go:active { transform: scale(.97); }
+    button:focus-visible { outline: 2px solid rgba(242,243,246,.5); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none !important; } }
+  </style>
+  <div class="page" aria-hidden="true">$RV8 $0.02140 +4.12% $171K $96.4K $52.0K $TM9 $0.01877 −2.6% $IO4 $0.00912 71% bonded</div>
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="al-t">
+    <h2 id="al-t">Alert me on $RV8</h2>
+    <div class="now"><span>Price now</span><b>$0.02140</b></div>
+    <div class="dir" role="group" aria-label="Direction"><button class="u" type="button" aria-pressed="true">Rises to</button><button class="d" type="button" aria-pressed="false">Falls to</button></div>
+    <label class="field"><span aria-hidden="true">$</span><input value="0.02300" inputmode="decimal" aria-label="Alert price"></label>
+    <p>One ping and a toast when it crosses, then the alert clears itself.</p>
+    <button class="go" type="button">Set alert</button>
+  </div>
+</template>
+<script>
+  taste.setup('application', (root) => {
+    const g = root.querySelector('.dir')
+    g.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; for (const x of g.children) x.setAttribute('aria-pressed', String(x === b)) })
+  })
+</script>
+</body>
+</html>

@@ -517,6 +517,8 @@ export interface ProtocolConfigView {
 
 export type ProtocolEvent =
   | { type: "market"; playerIds: PlayerId[] }
+  /** A streamed price for one market, with its book redrawn from it: patched into the cache at once, no fetch. */
+  | { type: "tick"; playerId: PlayerId; price: number; book: PlayerDetail["book"] }
   | { type: "trade"; trade: TradeRecord }
   | { type: "match"; events: MatchEventView[] }
   | { type: "phase"; round: number; phase: RoundPhase }

@@ -135,11 +135,19 @@ export class NodeApi {
   async post<T = any>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
     return this.req<T>(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body, (_, v) => (typeof v === "bigint" ? v.toString() : v)) });
   }
+  /**
+   * Every request ends: reads after 15 s, commands after 30 s. Without a limit one stalled request (a busy node, a
+   * dropped connection) left the user's command queue (`serial`) waiting forever, and every later order or claim
+   * queued behind it (6 Dec: "claiming is stuck"). A command that times out may still have landed; the next one
+   * learns the nonce from the server if so (BadNonce → re-ask), and the views catch the result up.
+   */
   private async req<T>(path: string, init?: RequestInit): Promise<T> {
+    const read = NodeApi.isRead(path) || !init?.method;
+    const limit = () => AbortSignal.timeout(read ? 15_000 : 30_000);
     const replica = NodeApi.isRead(path) ? this.readBase : null;
     if (replica) {
       // A replica that's unreachable, behind (503) or misrouted (421) hands the read to the primary.
-      const r = await fetch(`${replica}${path}`, init).catch(() => null);
+      const r = await fetch(`${replica}${path}`, { ...init, signal: limit() }).catch(() => null);
       if (r && r.status !== 503 && r.status !== 421 && r.status < 500) return this.parse<T>(r);
       if (this.readBase === replica) {
         this.readBase = null;
@@ -148,8 +156,14 @@ export class NodeApi {
     }
     let r: Response;
     try {
-      r = await fetch(`${this.base}${path}`, init);
-    } catch {
+      r = await fetch(`${this.base}${path}`, { ...init, signal: limit() });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "TimeoutError")
+        throw new ApiError(
+          read ? "The score server is slow to answer. Try again in a moment." : "Your order is taking longer than usual. Check your portfolio before sending it again.",
+          0,
+          "NETWORK"
+        );
       throw new ApiError("Can't reach the score server. Check your connection and try again.", 0, "NETWORK");
     }
     return this.parse<T>(r);

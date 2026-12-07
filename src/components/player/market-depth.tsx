@@ -70,7 +70,7 @@ export function RecentTrades({ playerId, limit = 15 }: { playerId: string; limit
               <TableRow key={t.id}>
                 <TableCell className={cn(t.side === "buy" ? "text-up" : "text-down")}>
                   {t.side === "buy" ? "Buy" : "Sell"}
-                  {t.mine ? <span className="ml-1 text-xs text-soft">(you)</span> : null}
+                  {t.mine ? <span className="ml-1 text-[0.78125rem] text-soft">(you)</span> : null}
                 </TableCell>
                 <TableCell className="num text-right">{formatUsd(t.usdc)}</TableCell>
                 <TableCell className="num text-right">{formatPrice(t.price)}</TableCell>
