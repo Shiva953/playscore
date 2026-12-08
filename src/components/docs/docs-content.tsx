@@ -35,7 +35,7 @@ import { cn } from "@/lib/utils";
 
 
 
-export function DocsNav({ active }: { active: DocSlug }) {
+export function DocsNav({ active }: { active?: DocSlug }) {
   return (
     <nav aria-label="Docs" className="flex gap-1 overflow-x-auto pb-1 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] lg:flex-col lg:overflow-visible lg:[mask-image:none]">
       {DOC_SECTIONS.map((s) => (

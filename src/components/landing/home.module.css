@@ -1,0 +1,1053 @@
+/*
+ * The homepage (8 Dec moodboard, "merged" direction): one picture, the night pitch with the most-held shirts on it
+ * and the ground's screen at the far end. Everything that moves is transform or opacity (fixing-motion-performance);
+ * every animation sits behind prefers-reduced-motion: no-preference, so reduced motion gets the still end state.
+ */
+
+.home {
+  overflow-x: clip;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in: cubic-bezier(0.64, 0, 0.78, 0);
+  font-family: var(--font-home), var(--font-sans);
+  background: var(--ground);
+  color: var(--ink);
+}
+.home h1,
+.home h2 {
+  font-family: var(--font-home), var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.home p {
+  text-wrap: pretty;
+}
+
+/* Figures: prices, the clock, payouts. Tabular so nothing shifts as values change. */
+.fig {
+  font-family: var(--font-home-fig), var(--font-display-face);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Actions: square-cornered, the house curve on press. */
+.primary,
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  height: 3.25rem;
+  padding: 0 1.5rem;
+  border-radius: 2px;
+  font-weight: 600;
+  font-size: 1.0625rem;
+  transition:
+    background-color 150ms var(--ease),
+    transform 150ms var(--ease);
+}
+.primary {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.primary:hover {
+  background: var(--brand-hover);
+}
+.quiet {
+  background: var(--raised);
+  color: var(--ink);
+}
+.quiet:hover {
+  background: var(--raised-hover);
+}
+.primary:active,
+.quiet:active {
+  transform: scale(0.97);
+}
+.primary:focus-visible,
+.quiet:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.link {
+  font-size: 1.0625rem;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: rgb(242 243 246 / 0.3);
+  text-underline-offset: 6px;
+  transition: text-decoration-color 150ms var(--ease);
+}
+.link:hover {
+  text-decoration-color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ hero */
+
+.hero {
+  position: relative;
+  overflow: hidden;
+}
+/* The header's height (72px plus the notch), taken back as padding so the content stays where it was. */
+.underHeader {
+  --header: calc(72px + env(safe-area-inset-top));
+  margin-top: calc(var(--header) * -1);
+  padding-top: var(--header);
+}
+/* One floodlight from the top right; not a glow behind content. */
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: conic-gradient(from 214deg at 88% -8%, transparent 0deg, rgb(255 244 214 / 0.06) 10deg, rgb(255 244 214 / 0.02) 26deg, transparent 34deg);
+}
+/* The haze canvas (haze.ts): under everything in the hero, transparent where there is no mist. */
+.haze {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1200ms var(--ease);
+}
+.haze[data-shown="true"] {
+  opacity: 1;
+}
+.line {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.06em;
+  margin-bottom: -0.06em;
+}
+.line > span {
+  display: block;
+}
+
+/* The hero's one line: big, medium weight, tracked tight, as the .fun and wallet homepages set theirs. */
+.home .headline {
+  margin: 0;
+  font-size: clamp(48px, 6.2vw, 92px);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+/* The headline's reel: a cap-high window in the line that rolls the most-held shirts up through it. */
+.reel {
+  display: inline-block;
+  width: 0.94em;
+  height: 0.94em;
+  margin: 0 0.1em 0 0.02em;
+  overflow: hidden;
+  vertical-align: -0.13em;
+}
+.reelStrip {
+  display: flex;
+  flex-direction: column;
+  transition: transform 700ms var(--ease);
+}
+.reelItem {
+  display: block;
+  flex: none;
+  width: 0.94em;
+  height: 0.94em;
+}
+.reelItem img,
+.reelItem svg {
+  display: block;
+}
+.reelGhost {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--control);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+.scene {
+  position: relative;
+  height: clamp(400px, 41vw, 600px);
+  margin-top: clamp(28px, 2.6vw, 40px);
+}
+
+/* The ground's screen. Sizes follow its width so it scales as one object. */
+.board {
+  --bw: clamp(300px, 47vw, 680px);
+  position: absolute;
+  left: 50%;
+  top: 0;
+  z-index: 2;
+  width: var(--bw);
+  margin-left: calc(var(--bw) / -2);
+}
+.frame {
+  background: #0d0d0d;
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+  padding: 12px 16px 16px;
+}
+.label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  min-height: 20px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--faint);
+}
+.label > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.screen {
+  position: relative;
+  margin-top: 8px;
+  height: calc(var(--bw) * 0.182);
+  background: #060606;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.clock {
+  font-size: calc(var(--bw) * 0.17);
+  color: var(--brand);
+  display: flex;
+  align-items: center;
+}
+.cell {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+}
+.cell > span {
+  display: block;
+}
+.colon {
+  display: inline-block;
+  width: 0.32em;
+  text-align: center;
+}
+/* The LED look: a static screen-door of holes over the screen, so digits animate underneath by transform only. */
+.door {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: radial-gradient(circle, transparent 1.5px, #060606 1.9px) 0 0 / 5px 5px;
+}
+.scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 28px;
+  z-index: 4;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, rgb(255 236 190 / 0.55), transparent);
+  transform: translateY(-40px);
+}
+.strut {
+  position: absolute;
+  top: 100%;
+  width: 2px;
+  height: 32px;
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.02));
+}
+
+/* A moment on the screen (a goal while matches are live; last matchday's top payout before kick-off). */
+.moment {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--bw) * 0.04);
+  background: #060606;
+  opacity: 0;
+}
+.momentWord {
+  font-size: calc(var(--bw) * 0.17);
+  font-weight: 900;
+  color: var(--brand);
+}
+.momentDetail {
+  font-size: calc(var(--bw) * 0.075);
+  color: var(--ink);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bar {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: var(--brand);
+  transform: translateX(-101%);
+}
+
+/* The pitch, a plane in perspective drawn in dots. Sized in vw so the scene keeps its proportions. */
+.pitch {
+  position: absolute;
+  left: 50%;
+  bottom: -14vw;
+  width: 139vw;
+  height: 69.5vw;
+  margin-left: -69.5vw;
+  perspective: 76vw;
+  pointer-events: none;
+  /* The plane's far edge projects to 57% of this box from the bottom: fade out just before it, so no line shows. */
+  mask-image: linear-gradient(to top, #000 28%, transparent 55%);
+}
+.plane {
+  position: absolute;
+  inset: 0;
+  transform: rotateX(52deg);
+  transform-origin: 50% 100%;
+}
+.dots {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgb(120 200 120 / 0.5) 1.3px, transparent 1.7px) 0 0 / 8px 8px;
+  mask-image: repeating-linear-gradient(90deg, #000 0 6.25%, rgb(0 0 0 / 0.5) 6.25% 12.5%);
+}
+.marking {
+  position: absolute;
+  border: 3px dotted rgb(255 255 255 / 0.45);
+}
+.touchline {
+  inset: 0 9%;
+}
+.halfway {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  border-width: 0 0 0 3px;
+}
+.circle,
+.ring {
+  left: 50%;
+  top: 50%;
+  width: 15%;
+  aspect-ratio: 1;
+  margin: -7.5% 0 0 -7.5%;
+  border-radius: 50%;
+}
+.circle {
+  background: radial-gradient(closest-side, rgb(255 244 214 / 0.1), transparent);
+}
+.ring {
+  position: absolute;
+  border: 4px solid rgb(255 204 95 / 0.9);
+  opacity: 0;
+}
+.fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 140px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgb(10 10 10 / 0), var(--ground));
+}
+
+/* The squad: shirts standing on the pitch. */
+/* No display here: position already makes them blocks, and a display would beat Tailwind's layered max-sm:hidden. */
+.spot,
+.footing {
+  position: absolute;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+}
+/* Each shirt is a button: hover previews the player's card, click pins it. */
+.spot {
+  z-index: 3;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.spot:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+.footing {
+  z-index: 1;
+}
+.drop,
+.hop {
+  display: block;
+}
+/* The 3D squad draws over the footings and under the buttons; once it has drawn, the flat shirts step aside. */
+.three {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+}
+[data-three="on"] > .three {
+  opacity: 1;
+}
+[data-three="on"] .drop {
+  visibility: hidden;
+}
+.footing .shadow {
+  transition:
+    transform 400ms var(--ease),
+    opacity 400ms var(--ease);
+}
+.footing[data-open="true"] .shadow {
+  transform: scale(0.82);
+  opacity: 0.6;
+}
+/* The shirt's shadow on the grass: a static gradient under it. No filter on the shirt, which moves (a filter on a
+   moving layer left paint trails in Chrome, 8 Dec). */
+.shadow {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -9%;
+  height: 18%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.7), transparent);
+}
+.shirt {
+  position: relative;
+}
+.tag {
+  position: absolute;
+  left: 92%;
+  bottom: 78%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  background: rgb(10 10 10 / 0.9);
+  border-left: 2px solid var(--brand);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The player card. Positioned beside its shirt by --cx (left) and --cb (bottom); a sheet along the bottom on phones. */
+.card {
+  position: absolute;
+  z-index: 4;
+  left: var(--cx);
+  bottom: var(--cb);
+  width: 320px;
+  perspective: 900px;
+  pointer-events: auto;
+}
+@media (max-width: 639px) {
+  .card {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: auto;
+  }
+}
+.cardTilt {
+  position: relative;
+  overflow: hidden;
+  padding: 20px;
+  background: var(--ground);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  box-shadow: 0 24px 48px -16px rgb(0 0 0 / 0.9);
+  transition: transform 200ms var(--ease);
+}
+/* Light crossing a laminated card: a faint band that follows the tilt. */
+.cardSheen {
+  position: absolute;
+  inset: -20% -50%;
+  background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / 0.05) 50%, transparent 58%);
+  pointer-events: none;
+  transition: transform 200ms var(--ease);
+}
+.coin {
+  flex: none;
+  width: 80px;
+  height: 80px;
+}
+.flap {
+  font-family: var(--font-home), var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  perspective: 400px;
+}
+.flap > span {
+  display: inline-block;
+  white-space: nowrap;
+}
+.flap > span > span {
+  display: inline-block;
+}
+.cardClose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -6px 0 0;
+  border-radius: 2px;
+  color: var(--soft);
+  transition:
+    color 150ms var(--ease),
+    background-color 150ms var(--ease);
+}
+.cardClose:hover {
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.06);
+}
+.cardClose:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.cardAction {
+  width: 100%;
+  height: 2.75rem;
+  margin-top: 20px;
+  justify-content: center;
+}
+.cardLine {
+  stroke-dasharray: 1;
+}
+
+/* Trade step: Buy and Sell are real links to the leading player's trade page. */
+.side {
+  display: flex;
+  height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease),
+    transform 150ms var(--ease);
+}
+.side:active {
+  transform: scale(0.97);
+}
+.side:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.buy {
+  background: var(--up);
+  color: var(--ground);
+  font-weight: 600;
+}
+.buy:hover {
+  background: var(--up-hover);
+}
+.sell {
+  background: var(--raised);
+  color: var(--ink);
+}
+.sell:hover {
+  background: var(--raised-hover);
+}
+
+/* Payday: the receipt is a sheet of paper on the table. Hovering the step lifts it, tilts it toward the pointer
+   (set from a ref) and lets the torn foot curl up; its shadow spreads underneath. */
+.paperStage {
+  position: relative;
+  display: flex;
+  height: 220px;
+  justify-content: center;
+  align-items: center;
+  perspective: 700px;
+}
+.paper {
+  position: relative;
+  width: 250px;
+  transform: rotateZ(-2deg);
+  transform-style: preserve-3d;
+  transition: transform 600ms var(--ease);
+  color: #1a1a1a;
+  font-size: 0.875rem;
+}
+.paperTop,
+.paperFoot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #f2efe6;
+  padding: 0 20px;
+}
+.paperTop {
+  padding-top: 20px;
+  padding-bottom: 8px;
+}
+.paperFoot {
+  padding-bottom: 28px;
+  transform-origin: 50% 0;
+  transition: transform 600ms var(--ease);
+  clip-path: polygon(0 0, 100% 0, 100% 82%, 95% 100%, 90% 82%, 85% 100%, 80% 82%, 75% 100%, 70% 82%, 65% 100%, 60% 82%, 55% 100%, 50% 82%, 45% 100%, 40% 82%, 35% 100%, 30% 82%, 25% 100%, 20% 82%, 15% 100%, 10% 82%, 5% 100%, 0 82%);
+}
+/* Light across the sheet: brighter where it faces the floodlight, darker where the foot curls away. */
+.paperTop::after,
+.paperFoot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 600ms var(--ease);
+}
+.paperTop::after {
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.35), transparent 60%);
+}
+.paperFoot::after {
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.16));
+}
+.paperShadow {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  width: 260px;
+  height: 40px;
+  margin-left: -130px;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.75), transparent);
+  opacity: 0.5;
+  transition:
+    transform 600ms var(--ease),
+    opacity 600ms var(--ease);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .step:hover .paper {
+    transform: translateY(-10px) rotateX(16deg) rotateZ(0deg);
+  }
+  .step:hover .paperFoot {
+    transform: rotateX(-34deg);
+  }
+  .step:hover .paperTop::after,
+  .step:hover .paperFoot::after {
+    opacity: 1;
+  }
+  .step:hover .paperShadow {
+    transform: translateY(14px) scale(1.12, 1.4);
+    opacity: 0.9;
+  }
+}
+
+/* The matchday strip under the boards: where the round is now. The marker is a full-width track moved by a share of
+   its own width, so the strip clips it sideways (clip, not hidden, so it still overhangs top and bottom). */
+.strip {
+  overflow-x: clip;
+}
+.marker {
+  position: absolute;
+  inset: -8px 0;
+  pointer-events: none;
+  transition: transform 1s linear;
+}
+.marker::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--brand);
+}
+
+/* ------------------------------------------------------------------ footer */
+
+.stipple {
+  position: absolute;
+  inset: auto 0 0;
+  height: 125%;
+  pointer-events: none;
+  background: radial-gradient(circle, #4f9a5a 1.5px, transparent 1.9px) 0 0 / 8px 8px;
+  mask-image: linear-gradient(to top, #000 30%, rgb(0 0 0 / 0.35) 60%, transparent 90%);
+}
+.wordmark {
+  font-family: var(--font-home-fig), var(--font-display-face);
+  font-weight: 900;
+  line-height: 0.8;
+  letter-spacing: -0.01em;
+  color: rgb(10 10 10 / 0.55);
+  -webkit-text-stroke: 2px rgb(242 243 246 / 0.5);
+}
+
+/* ------------------------------------------------------------------ motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  .line > span {
+    animation: rise 900ms var(--ease) both;
+  }
+  .line:nth-child(2) > span {
+    animation-delay: 80ms;
+  }
+  .lead {
+    animation: fade-up 700ms var(--ease) 240ms both;
+  }
+  .board {
+    animation: fade-up 700ms var(--ease) 350ms both;
+  }
+  .scan {
+    animation: scan 700ms var(--ease) 650ms both;
+  }
+  .clock {
+    animation: flicker 900ms steps(1, end) 650ms both;
+  }
+  .cell > span {
+    animation: roll 320ms var(--ease) both;
+  }
+  .colon {
+    animation: blink 1s steps(1, end) infinite;
+  }
+  /* The only loop on the page: it stops while the hero is off screen. */
+  .hero[data-onscreen="false"] .colon {
+    animation-play-state: paused;
+  }
+  .pitch {
+    animation: fade-up 1100ms var(--ease) 150ms both;
+  }
+  .drop {
+    animation: drop 800ms var(--ease) both;
+  }
+  .shadow {
+    animation: fade 800ms var(--ease) both;
+  }
+  .moment {
+    animation: moment-panel 5s linear both;
+  }
+  .bar {
+    animation: moment-bar 5s linear both;
+  }
+  .ring {
+    animation: ring 1.6s var(--ease) 0.4s both;
+  }
+  .hop {
+    animation: hop 900ms var(--ease) 0.4s both;
+  }
+  .tag {
+    animation: tag 5s var(--ease) both;
+  }
+  .swap {
+    animation: fade 300ms var(--ease) both;
+  }
+  .card {
+    animation: card-in 200ms var(--ease) both;
+  }
+  /* The name flips in letter by letter, like a departure board. */
+  .flap > span > span {
+    animation: flap 420ms var(--ease) both;
+  }
+  .cardLine {
+    animation: draw 800ms var(--ease) 120ms both;
+  }
+  /* The footer's pitch rises as it scrolls in, where scroll timelines exist; it's simply there otherwise. */
+  @supports (animation-timeline: view()) {
+    .stipple {
+      animation: grow linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 45%;
+    }
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(105%);
+  }
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes scan {
+  to {
+    transform: translateY(140px);
+  }
+}
+@keyframes flicker {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.8;
+  }
+  25% {
+    opacity: 0.1;
+  }
+  40% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.35;
+  }
+  70%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes roll {
+  from {
+    transform: translateY(-100%);
+  }
+}
+@keyframes blink {
+  50%,
+  100% {
+    opacity: 0.25;
+  }
+}
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-40px);
+  }
+}
+@keyframes moment-panel {
+  0%,
+  7.9% {
+    opacity: 0;
+  }
+  8%,
+  87.9% {
+    opacity: 1;
+  }
+  88%,
+  100% {
+    opacity: 0;
+  }
+}
+/* The gold bar wipes the screen in and out twice: once to show the moment, once to hand back to the clock. */
+@keyframes moment-bar {
+  0% {
+    transform: translateX(-101%);
+    animation-timing-function: var(--ease);
+  }
+  8% {
+    transform: none;
+    animation-timing-function: var(--ease-in);
+  }
+  17% {
+    transform: translateX(101%);
+    opacity: 1;
+  }
+  75.9% {
+    transform: translateX(101%);
+    opacity: 0;
+  }
+  76% {
+    transform: translateX(-101%);
+    opacity: 0;
+  }
+  76.1% {
+    transform: translateX(-101%);
+    opacity: 1;
+    animation-timing-function: var(--ease);
+  }
+  88% {
+    transform: none;
+    animation-timing-function: var(--ease-in);
+  }
+  99%,
+  100% {
+    transform: translateX(101%);
+  }
+}
+@keyframes ring {
+  from {
+    transform: scale(0.3);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+@keyframes hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-16px);
+  }
+  60% {
+    transform: none;
+  }
+  78% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes tag {
+  0%,
+  10% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  18%,
+  84% {
+    opacity: 1;
+    transform: none;
+  }
+  94%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+@keyframes flap {
+  from {
+    opacity: 0;
+    transform: rotateX(-90deg);
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: translateY(30%);
+  }
+}
+
+/* Reduced motion: nothing hidden waits on an animation to appear. */
+@media (prefers-reduced-motion: reduce) {
+  .scan,
+  .bar {
+    display: none;
+  }
+}
+
+/*
+ * Launching now: each player is a shirt hung in the kit room. The bay is the card's one rich moment (the club's
+ * colour lit from above, falling to the floor); everything under it stays plain text on the page ground.
+ */
+.launch {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  transition: border-color 150ms var(--ease);
+}
+a.launch:hover {
+  border-color: rgb(255 255 255 / 0.16);
+}
+/* Touch has no hover: the press itself answers. */
+a.launch:active {
+  border-color: rgb(255 255 255 / 0.28);
+}
+a.launch:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.launchNext {
+  border-style: dashed;
+  border-color: var(--control);
+}
+
+.locker {
+  --tile: color-mix(in oklab, var(--ink) 5%, var(--ground)); /* clubs with no hue to light the bay */
+  position: relative;
+  display: block;
+  height: 236px;
+  flex: none;
+  overflow: hidden;
+  border-bottom: 1px solid var(--edge);
+  background: linear-gradient(180deg, var(--tile) 0%, color-mix(in oklab, var(--tile) 55%, var(--ground)) 62%, var(--ground) 100%);
+}
+
+/* The number on the wall behind the shirt, tone on tone: a lighter step of the bay's own colour. */
+.lockerWall {
+  position: absolute;
+  right: -6px;
+  bottom: -30px;
+  width: min(78%, 240px);
+  height: auto;
+  overflow: visible;
+}
+.lockerWall text {
+  font-family: var(--font-home-fig), var(--font-display-face);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  fill: color-mix(in oklab, var(--tile) 70%, white 9%);
+}
+
+.hung,
+.ghost {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  width: 176px;
+  height: 176px;
+  margin-left: -88px;
+}
+
+/* The next drop: the shape of a shirt not yet in the bay. */
+.ghost {
+  fill: none;
+  stroke: var(--control);
+  stroke-width: 0.5;
+  stroke-dasharray: 1.5 1.5;
+  stroke-linejoin: round;
+}
+
+/* The shirt lifts a little off the floor when the card is pointed at. */
+.hung {
+  transition: transform 400ms var(--ease);
+}
+.hung img,
+.hung svg {
+  display: block;
+  filter: drop-shadow(0 14px 14px rgb(0 0 0 / 0.45));
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  a.launch:hover .hung {
+    transform: translateY(-6px);
+  }
+}
+
+.lockerTag {
+  position: absolute;
+  top: 26px;
+  left: 16px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--soft);
+}
+.lockerMark {
+  position: absolute;
+  top: 22px;
+  right: 16px;
+}

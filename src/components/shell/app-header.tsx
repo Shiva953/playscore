@@ -30,7 +30,7 @@ export function Logo({ className }: { className?: string }) {
       score
       <span
         aria-hidden="true"
-        className="inline-block h-[15px] w-[8px] translate-y-[1px] rounded-[2px] bg-brand"
+        className="inline-block h-[0.79em] w-[0.42em] translate-y-[0.05em] rounded-[2px] bg-brand"
       />
     </Link>
   );
