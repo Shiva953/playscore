@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Neon HTTP responses and errors are untyped JSON */
 // Neon writer for the oracle: users and settled rounds. Rows go into the outbox in state.json first
 // (fsynced: that is the acknowledgement), and are flushed to Neon in one burst every few hours, or
 // sooner once enough pile up. Each flush is plain HTTPS requests (Neon's SQL-over-HTTP endpoint),

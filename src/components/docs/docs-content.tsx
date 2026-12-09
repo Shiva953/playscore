@@ -265,8 +265,9 @@ function ScoringDoc() {
         ))}
       </div>
       <p className="text-xs text-soft">
-        Display score = 10 × P ÷ (P + 6), shown 0–10. Boards rank on raw points P. *Provisional. Data from a licensed provider (the demo uses a
-        simulator).
+        Display score = 10 × P ÷ (P + 6), shown 0–10. Boards rank on raw points P. *Provisional. Devnet scores real matches from ESPN&apos;s public feed, which
+        covers minutes, goals, assists, own goals, cards, penalties, shots on target, saves, fouls, offsides, goals conceded and clean
+        sheets; the other events count 0 until a licensed provider replaces it before mainnet.
       </p>
     </div>
   );

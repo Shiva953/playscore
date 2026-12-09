@@ -74,7 +74,7 @@ function Scoreboard({ r }: { r: RoundState }) {
           </div>
           <p className="text-[0.90625rem] text-soft">
             {devnet
-              ? `${r.window.title} · ${r.window.fromLabel} · simulated matches on a fast clock (devnet)`
+              ? `${r.window.title} · ${r.window.fromLabel}${r.window.toLabel !== r.window.fromLabel ? ` → ${r.window.toLabel}` : ""} · ${r.clockMode === "demo" ? "recorded real matches on a fast clock" : "real matches, live"} (devnet)`
               : `${r.window.title} · ${r.window.fromLabel} → ${r.window.toLabel}${r.clockMode === "demo" ? " · demo clock" : ""}`}
           </p>
         </div>

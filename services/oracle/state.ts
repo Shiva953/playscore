@@ -1,14 +1,16 @@
-// Oracle state: everything the engine doesn't hold (player id map, launch schedule, the live round's
-// match simulation, the latest round results with their boards, form, faucet use) plus the outbox
+// Oracle state: everything the engine doesn't hold (player id map, launch schedule, the open rounds
+// with their fixtures and match data, the latest round results with their boards, form, faucet use) plus the outbox
 // of rows on their way to Neon. Saved as JSON (temp file + fsync + rename) so a restart resumes the
-// same round and never re-rolls a match that's already under way. `flushNow()` is the
+// same round where it left off. `flushNow()` is the
 // acknowledgement point: whatever it saved survives a crash.
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import type { OutboxRow } from "./db";
 import type { FormEntry, MatchPlan, SimState } from "@score/core";
 import type { BoardView, MatchEventView, RoundPhase } from "@/lib/protocol/types";
+import type { Round } from "./rounds";
 
+/** A simulated round (before real match data). Only read once, at the cutover (main.ts retireSimRound). */
 export interface RoundRuntime {
   round: number;
   phase: RoundPhase;
@@ -56,7 +58,10 @@ export interface OracleState {
   /** Registry id → launch time (ms) for players not listed yet. */
   schedule: Record<string, number>;
   listedAt: Record<string, number>;
+  /** The last simulated round, until the cutover settles or drops it. */
   round: RoundRuntime | null;
+  /** Real-data rounds not yet settled, oldest first (rounds.ts). */
+  rounds: Round[];
   results: OracleResult[];
   form: Record<string, FormEntry[]>;
   payHistory: number[];
@@ -75,7 +80,7 @@ export interface OracleState {
 type LegacyProfile = { country: string; acceptedTerms: boolean; address: string; at: number };
 
 export function emptyState(): OracleState {
-  return { version: 1, ids: {}, nextId: 1001, schedule: {}, listedAt: {}, round: null, results: [], form: {}, payHistory: [], prevBps: null, faucet: {}, outbox: [], outboxTries: 0, outboxDead: [] };
+  return { version: 1, ids: {}, nextId: 1001, schedule: {}, listedAt: {}, round: null, rounds: [], results: [], form: {}, payHistory: [], prevBps: null, faucet: {}, outbox: [], outboxTries: 0, outboxDead: [] };
 }
 
 function load(path: string): OracleState {

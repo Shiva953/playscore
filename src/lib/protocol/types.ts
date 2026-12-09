@@ -520,7 +520,10 @@ export type ProtocolEvent =
   /** A streamed price for one market, with its book redrawn from it: patched into the cache at once, no fetch. */
   | { type: "tick"; playerId: PlayerId; price: number; book: PlayerDetail["book"] }
   | { type: "trade"; trade: TradeRecord }
-  | { type: "match"; events: MatchEventView[] }
+  /** New match events. `patched`: the round already moved by a `round` event, so only the player list refetches. */
+  | { type: "match"; events: MatchEventView[]; patched?: boolean }
+  /** The live round, patched from the stream: put into the cache as is, no fetch. */
+  | { type: "round"; round: RoundState }
   | { type: "phase"; round: number; phase: RoundPhase }
   | { type: "snapshot"; round: number; myTokens: number }
   | { type: "bonded"; playerId: PlayerId; mine: boolean; split: { pool: number; vault: number; treasury: number } }

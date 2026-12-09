@@ -30,6 +30,7 @@ import { isAddress } from "@solana/kit";
 import { ApiError, NodeApi, type ScoreSigner } from "@/lib/score-api/node";
 import { addressBytes } from "@/lib/score-api/node";
 import { ProtocolError, type ProtocolErrorCode } from "../errors";
+import { applyView, type PatchableView, type ViewPatch } from "../live-patch";
 import { configView } from "../mock/views";
 import { loadJson, removeKey, saveJson } from "../storage";
 import type {
@@ -224,7 +225,7 @@ interface OraclePlayer {
   liveScore: number | null;
   playsThisWindow: boolean;
 }
-type OracleRound = Omit<RoundState, "my"> & { payouts: Record<string, number> };
+type OracleRound = Omit<RoundState, "my"> & { payouts: Record<string, number>; seq?: number };
 interface OracleResult {
   round: number;
   windowLabel: string;
@@ -413,6 +414,11 @@ export class ApiProtocolClient implements ProtocolClient {
   /** Each book's price grid, kept while it still fits so the ladder doesn't re-grid as the price drifts. */
   private ticks = new Map<number, number>();
   private lastRound: OracleRound | null = null;
+  /** The round as the oracle sent it (server clock), which its patches apply to; and the clock skew. */
+  private rawRound: OracleRound | null = null;
+  private skew = 0;
+  /** Your part of the last round read: kept so a live patch can be priced without fetching it again. */
+  private myBase: { round: number; snapshotTaken: boolean; signedIn: boolean; players: Omit<RoundState["my"]["players"][number], "provisionalUsd" | "playing">[] } | null = null;
   private user: UserView | null = null;
   private sockets: WebSocket[] = [];
   private running = false;
@@ -786,7 +792,11 @@ export class ApiProtocolClient implements ProtocolClient {
         this.emit({ type: "phase", round: m.round, phase: m.phase });
         return;
       case "match":
-        this.emit({ type: "match", events: m.events as MatchEventView[] });
+        // The round itself moves by patch (below); this only feeds the toasts and the player list.
+        this.emit({ type: "match", events: m.events as MatchEventView[], patched: true });
+        return;
+      case "round":
+        this.onRoundPatch(m.patch as ViewPatch);
         return;
       case "snapshot":
         void this.myKickoffTokens(m.round).then((myTokens) =>
@@ -876,19 +886,44 @@ export class ApiProtocolClient implements ProtocolClient {
 
   private async loadRound(): Promise<OracleRound> {
     const t0 = Date.now();
-    const r = await fetch(`${this.oracle}/v1/round`).then(
-      (x) => x.json() as Promise<OracleRound & { serverNow?: number }>
-    );
+    const res = await fetch(`${this.oracle}/v1/round`);
+    const r = (await res.json()) as OracleRound & { serverNow?: number };
+    const serverNow = Number(res.headers.get("x-server-now")) || r.serverNow;
     // Countdowns run on this device's clock: shift the server's times by the difference.
-    if (r.serverNow) {
-      const skew = (t0 + Date.now()) / 2 - r.serverNow;
-      if (Math.abs(skew) > 1_000) {
-        r.phaseStartedAt += skew;
-        r.phaseEndsAt += skew;
-      }
+    if (serverNow) {
+      const skew = (t0 + Date.now()) / 2 - serverNow;
+      this.skew = Math.abs(skew) > 1_000 ? skew : 0;
     }
-    this.lastRound = r;
-    return r;
+    delete r.serverNow;
+    this.rawRound = r;
+    this.lastRound = this.deskew(r);
+    return this.lastRound;
+  }
+
+  private deskew(r: OracleRound): OracleRound {
+    return this.skew ? { ...r, phaseStartedAt: r.phaseStartedAt + this.skew, phaseEndsAt: r.phaseEndsAt + this.skew } : r;
+  }
+
+  /**
+   * A live round patch from the oracle: applied to the held round, re-priced against your kickoff
+   * holdings and handed to the cache, with no request. Anything out of step (a missed patch, a phase
+   * change, no round held yet) falls back to one refetch.
+   */
+  private onRoundPatch(patch: ViewPatch): void {
+    const next = this.rawRound ? applyView(this.rawRound as unknown as PatchableView, patch) : null;
+    if (!next) {
+      if (this.rawRound) this.emit({ type: "clock" });
+      return;
+    }
+    this.rawRound = next as unknown as OracleRound;
+    this.lastRound = this.deskew(this.rawRound);
+    const base = this.myBase;
+    const snapshotTaken = this.lastRound.phase !== "open";
+    if (!base || base.round !== this.lastRound.round || base.snapshotTaken !== snapshotTaken || base.signedIn !== !!this.me()) {
+      this.emit({ type: "clock" });
+      return;
+    }
+    this.emit({ type: "round", round: this.compose(this.lastRound, base) });
   }
 
   /**
@@ -1290,7 +1325,7 @@ export class ApiProtocolClient implements ProtocolClient {
     ]);
     const me = this.me();
     const snapshotTaken = r.phase !== "open";
-    let players: RoundState["my"]["players"] = [];
+    let players: NonNullable<typeof this.myBase>["players"] = [];
     if (me && user) {
       if (snapshotTaken) {
         const snap = await this.node
@@ -1302,15 +1337,12 @@ export class ApiProtocolClient implements ProtocolClient {
           .filter((p) => p.mine > 0 && this.slugs.has(p.player))
           .map((p) => {
             const id = this.slugs.get(p.player)!;
-            const share = p.circulating > 0 ? p.mine / p.circulating : 0;
             return {
               playerId: id,
               ticker: PLAYERS_BY_ID[id]!.ticker,
               name: PLAYERS_BY_ID[id]!.name,
               tokens: tok(p.mine),
-              eligibleShare: share,
-              playing: r.scores.some((s) => s.playerId === id && s.playing),
-              provisionalUsd: (r.payouts[id] ?? 0) * share,
+              eligibleShare: p.circulating > 0 ? p.mine / p.circulating : 0,
             };
           });
       } else {
@@ -1328,35 +1360,47 @@ export class ApiProtocolClient implements ProtocolClient {
               .reduce((a, l) => a + l.tokens, 0);
             const mine = p.amount + p.locked + lpTokens;
             const supply = Math.max(1, m.minted - m.protocolTokens);
-            const share = mine / supply;
             return {
               playerId: id,
               ticker: PLAYERS_BY_ID[id]!.ticker,
               name: PLAYERS_BY_ID[id]!.name,
               tokens: tok(mine),
-              eligibleShare: share,
-              playing: r.scores.some((s) => s.playerId === id && s.playing),
-              provisionalUsd: (r.payouts[id] ?? 0) * share,
+              eligibleShare: mine / supply,
             };
           })
           .filter((p) => p.tokens > 0);
       }
-      players.sort((a, b) => b.provisionalUsd - a.provisionalUsd);
     }
+    const base = { round: r.round, snapshotTaken, signedIn: !!me, players };
+    // Your own trades refetch the round (the `user` event), so between them a patch can reuse this.
+    this.myBase = base;
+    return this.compose(r, base);
+  }
+
+  /** The round as the app shows it: the oracle's view plus your holdings, priced at the provisional payouts. */
+  private compose(r: OracleRound, base: NonNullable<typeof this.myBase>): RoundState {
+    const players = base.players
+      .map((p) => ({
+        ...p,
+        playing: r.scores.some((s) => s.playerId === p.playerId && s.playing),
+        provisionalUsd: (r.payouts[p.playerId] ?? 0) * p.eligibleShare,
+      }))
+      .sort((a, b) => b.provisionalUsd - a.provisionalUsd);
     const mine = new Set(players.map((p) => p.playerId));
     const boards = r.boards.map((b) => ({
       ...b,
       rows: b.rows.map((x) => ({ ...x, mine: mine.has(x.playerId) })),
       others: b.others.map((x) => ({ ...x, mine: mine.has(x.playerId) })),
     }));
-    const { payouts: _p, ...rest } = r;
+    const { payouts: _p, seq: _s, ...rest } = r;
     void _p;
+    void _s;
     return {
       ...rest,
       boards,
       my: {
-        signedIn: !!me,
-        snapshotTaken,
+        signedIn: base.signedIn,
+        snapshotTaken: base.snapshotTaken,
         players,
         totalTokens: players.reduce((a, x) => a + x.tokens, 0),
         provisionalUsd: players.reduce((a, x) => a + x.provisionalUsd, 0),

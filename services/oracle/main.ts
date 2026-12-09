@@ -1,69 +1,96 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- untyped JSON from score-node / the oracle, shaped at the point of use */
-// score oracle (devnet): lists the client's players on a schedule, runs matchday rounds against the
-// engine (calendar → kickoff snapshot → live match data → freeze → RoundResult), and serves the
-// matchday read model and the devnet faucet to the app.
+// score oracle (devnet): lists the client's players on a schedule, runs matchday rounds on real match
+// data against the engine (calendar → kickoff snapshot → live match data → freeze → RoundResult), and
+// serves the matchday read model and the devnet faucet to the app.
 //
-// Match data: simulated for now (packages/core/sim/match.ts) on a compressed clock. A real stats
-// feed replaces `advanceLive` (see README "Oracle"); the engine side stays the same.
+// Match data: ESPN's public feed (feed/espn.ts), one round per real weekend or midweek block. Local
+// runs and the app e2e replay recorded real matches on a fast clock instead (ORACLE_FEED=replay).
 //
 //   bun services/oracle/main.ts        (needs score-node running; see `bun run stack`)
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import {
   COEFFICIENTS,
   PLAYERS,
   PLAYERS_BY_ID,
-  advanceRound,
   allocateRoundPool,
   buildBoards,
   buildSeed,
   dayLabel,
   displayScore,
-  eventValue,
-  hashString,
-  initialSimState,
   launchSlots,
-  matchMinute,
-  planRound,
   pushPayHistory,
   scorePoints,
   sizeRoundPool,
   windowForRound,
-  type LeagueCode,
-  type MatchPlan,
   type PlayerProfile,
   type RankEntry,
   type RoundAllocation,
-  type SimEvent,
-  type SimPlayerInput,
   type WindowKind,
 } from "@score/core";
 import { getAddressEncoder, type Address } from "@solana/kit";
 import type { ServerWebSocket } from "bun";
+import { diffView, type PatchableView } from "@/lib/protocol/live-patch";
 import { eventLabel } from "@/lib/protocol/mock/helpers";
 import type { BoardView, LiveScoreView, MatchEventView, RoundState } from "@/lib/protocol/types";
 import { NodeApi } from "@/lib/score-api/node";
 import { neonStatus, startFlusher } from "./db";
+import { clubName, espnSource, feedStats, teamOf } from "./feed/espn";
+import { replaySource } from "./feed/replay";
+import { DONE, type Fixture, type Source } from "./feed/types";
 import { mintTo } from "./faucet";
 import { privyConfigured, solanaWallets, verifyAccessToken } from "./privy";
-import { Store, type OracleResult, type RoundRuntime } from "./state";
+import { RoundMachine, feedPoints, phaseOf, settlementEntries, totals, type Round } from "./rounds";
+import { Store, type OracleResult } from "./state";
 
 const NODE_URL = process.env.SCORE_NODE_URL || "http://127.0.0.1:8787";
 const PORT = Number(process.env.ORACLE_PORT || 8788);
+const FEED = process.env.ORACLE_FEED === "replay" ? "replay" : "espn";
 const OPEN_S = Number(process.env.ORACLE_OPEN_S || 480);
 const LIVE_S = Number(process.env.ORACLE_LIVE_S || 300);
-const FREEZE_S = Number(process.env.ORACLE_FREEZE_S || 40);
+/** After the last full time, how long until the stats are final: 12 h for ESPN, seconds for a replay. */
+const FREEZE_S = Number(process.env.ORACLE_FREEZE_S || (FEED === "espn" ? 12 * 3600 : 40));
 const INITIAL_LISTED = Number(process.env.ORACLE_INITIAL_LISTED || 32);
 const FAUCET_USDC = 1_000;
 const FAUCET_MAX_PER_DAY = Number(process.env.ORACLE_FAUCET_PER_DAY || 5);
 const OPEN_FAUCET = process.env.ORACLE_OPEN_FAUCET === "1" || !privyConfigured();
 const ADMIN = readFileSync(".devnet/admin-token", "utf8").trim();
+/** A real match lasts about this long from kickoff to full time (stoppage and half time included). */
+const MATCH_MS = 115 * 60_000;
 
 const node = new NodeApi(NODE_URL);
-const store = new Store(process.env.ORACLE_STATE || ".devnet/oracle/state.json");
+const STATE_PATH = process.env.ORACLE_STATE || ".devnet/oracle/state.json";
+const store = new Store(STATE_PATH);
 const S = store.state;
 // Routine lines go to stdout; failures to stderr (Railway shows stderr in red).
 const log = (...a: unknown[]) => console.log("oracle:", ...a);
 const warn = (...a: unknown[]) => console.error("oracle:", ...a);
+
+// ------------------------------------------------------------------ one oracle at a time (I16)
+
+/**
+ * Two oracles on one state file would each publish and settle rounds. The lock is a heartbeat file
+ * next to the state: a live one from another process makes this one wait until it goes stale.
+ */
+async function takeLock(): Promise<void> {
+  const path = `${STATE_PATH}.lock`;
+  const me = { host: hostname(), pid: process.pid };
+  for (let waited = 0; ; waited++) {
+    let other: { host: string; pid: number; at: number } | null = null;
+    try {
+      other = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+    } catch {
+      other = null;
+    }
+    const mine = other && other.host === me.host && other.pid === me.pid;
+    if (!other || mine || Date.now() - other.at > 20_000) break;
+    if (waited % 10 === 0) warn(`another oracle (${other.host}:${other.pid}) holds ${path}; waiting for it to stop`);
+    await new Promise((ok) => setTimeout(ok, 1_000));
+  }
+  const beat = () => writeFileSync(path, JSON.stringify({ ...me, at: Date.now() }));
+  beat();
+  setInterval(beat, 5_000).unref?.();
+}
 
 // ------------------------------------------------------------------ engine view
 
@@ -87,11 +114,44 @@ function assignIds(): void {
   store.touch();
 }
 
-async function refreshEngine(): Promise<void> {
-  const [m, st] = await Promise.all([node.get<{ markets: MarketRow[] }>("/v1/view/markets"), node.get<any>("/v1/view/stats")]);
-  markets = new Map(m.markets.map((x) => [x.player, x]));
-  vaultUsd = st.vault / 1e6;
-  engineRounds = st.rounds;
+let refreshing: Promise<void> | null = null;
+/** Markets, vault and round counters from the node. Concurrent callers share one read. */
+function refreshEngine(): Promise<void> {
+  refreshing ??= (async () => {
+    try {
+      const [m, st] = await Promise.all([node.get<{ markets: MarketRow[] }>("/v1/view/markets"), node.get<any>("/v1/view/stats")]);
+      markets = new Map(m.markets.map((x) => [x.player, x]));
+      vaultUsd = st.vault / 1e6;
+      engineRounds = st.rounds;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+/**
+ * Follow the node's stream instead of polling it: markets, bonding and rounds re-read the engine view
+ * (debounced), and a slow fallback read covers a dropped stream.
+ */
+function followNode(): void {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const soon = () => (timer ??= setTimeout(() => ((timer = null), void refreshEngine().catch(() => {})), 300));
+  const connect = () => {
+    const ws = new WebSocket(`${NODE_URL.replace(/^http/, "ws")}/v1/view/stream`);
+    ws.onmessage = (ev) => {
+      try {
+        const t = JSON.parse(String(ev.data))?.type;
+        if (t === "listed" || t === "bonded" || t === "snapshot" || t === "result" || t === "credited" || t === "market" || t === "trade" || t === "resync" || t === "hello") soon();
+      } catch {
+        // not JSON: ignore
+      }
+    };
+    ws.onclose = () => setTimeout(connect, 2_000);
+    ws.onerror = () => ws.close();
+  };
+  connect();
+  setInterval(() => void refreshEngine().catch(() => {}), 10_000);
 }
 
 const listed = (id: string) => markets.has(S.ids[id]!);
@@ -142,140 +202,36 @@ async function listDue(): Promise<void> {
 
 // ------------------------------------------------------------------ rounds
 
-function simInputs(): SimPlayerInput[] {
-  return listedPlayers().map((p) => ({ id: p.id, club: p.club, position: p.position, league: p.league, avgScore: p.avgScore, inUcl: p.inUcl }));
-}
+const source: Source =
+  FEED === "replay"
+    ? replaySource({
+        recordings: (process.env.ORACLE_REPLAY || "weekend-2026-12-05,ucl-2026-11-24").split(","),
+        openMs: OPEN_S * 1000,
+        // Three kickoff slots across the live phase: 0, 1/5 and 2/5 of it; each match lasts 3/5.
+        slotGapMs: (LIVE_S * 1000) / 5,
+        matchMs: (LIVE_S * 1000 * 3) / 5,
+        freezeMs: FREEZE_S * 1000,
+      })
+    : espnSource({ freezeMs: FREEZE_S * 1000 });
 
-const coefficientFor = (kind: WindowKind, league: LeagueCode) => (kind === "ucl" ? COEFFICIENTS.UCL : COEFFICIENTS[league]);
-
-/** The round's fixtures. On the compressed clock, slots read as real kickoff times (UTC), not weekend days. */
-function planFor(r: RoundRuntime): MatchPlan {
-  const w = windowForRound(r.round);
-  const plan = planRound({ round: r.round, kind: w.kind, mode: "demo", players: simInputs(), seed: r.seed });
-  const liveStart = r.phase === "open" ? r.kickoffAt : r.phaseStartedAt;
-  const liveMs = r.phase === "open" ? LIVE_S * 1000 : r.liveEndsAt - r.phaseStartedAt;
-  for (const c of Object.values(plan.clubs)) {
-    c.label = `${new Date(liveStart + c.kickoff * liveMs).toISOString().slice(11, 16)} UTC`;
-  }
-  return plan;
-}
-
-let openPlan: { key: string; plan: MatchPlan } | null = null;
-function currentPlan(r: RoundRuntime): MatchPlan {
-  if (r.plan) return r.plan;
-  const key = `${r.round}:${markets.size}`;
-  if (openPlan?.key !== key) openPlan = { key, plan: planFor(r) };
-  return openPlan.plan;
-}
-
-function newRound(round: number, now: number): RoundRuntime {
-  const kickoffAt = now + OPEN_S * 1000;
-  return {
-    round,
-    phase: "open",
-    phaseStartedAt: now,
-    phaseEndsAt: kickoffAt,
-    kickoffAt,
-    liveEndsAt: kickoffAt + LIVE_S * 1000,
-    settleAt: kickoffAt + (LIVE_S + FREEZE_S) * 1000,
-    seed: hashString(`score-devnet:${round}`),
-    published: false,
-    bondedAtKickoff: null,
-    plan: null,
-    sim: null,
-    liveProgress: 0,
-    events: [],
-    resultSent: false,
-  };
-}
-
-/** Resume or start the round the engine expects next. */
-function syncRound(now: number): RoundRuntime {
-  const r = S.round;
-  const { lastSnapshot, lastResult } = engineRounds;
-  // Normal case: our round is the next one the engine will settle.
-  if (r && r.round === lastResult + 1) return r;
-  // Otherwise (first start, or our result landed but we stopped before opening the next round):
-  let next: RoundRuntime;
-  if (lastSnapshot > lastResult) {
-    // Kickoff happened without our state (fresh oracle): play the round from now.
-    next = newRound(lastSnapshot, now - OPEN_S * 1000);
-    next.published = true;
-  } else {
-    next = newRound(lastResult + 1, now);
-  }
-  S.round = next;
-  store.touch();
-  log(`round ${next.round}: ${next.phase} until ${new Date(next.phaseEndsAt).toISOString()}`);
-  broadcast({ type: "phase", round: next.round, phase: next.phase });
-  return next;
-}
-
-function eventPoints(e: SimEvent, kind: WindowKind, r: RoundRuntime): number {
-  if (!e.playerId || e.code === "kickoff" || e.code === "fulltime") return 0;
-  const pr = PLAYERS_BY_ID[e.playerId]!;
-  const minutes = r.sim?.stats[e.playerId]?.minutes ?? 90;
-  const factor = e.code === "cleanSheet" ? Math.min(1, minutes / 90) : 1;
-  return eventValue(e.code, pr.position) * coefficientFor(kind, pr.league) * factor;
-}
-
-let evSeq = 0;
-function advanceLive(r: RoundRuntime, progress: number): void {
-  if (!r.plan || !r.sim) return;
-  const inputs = Object.fromEntries(simInputs().map((p) => [p.id, p]));
-  const res = advanceRound(r.plan, r.sim, progress, inputs);
-  r.sim = res.state;
-  r.liveProgress = Math.max(r.liveProgress, Math.min(1, progress));
-  if (!res.events.length) return;
-  const kind = windowForRound(r.round).kind;
-  const views: MatchEventView[] = res.events.map((e) => {
-    const pr = e.playerId ? PLAYERS_BY_ID[e.playerId] : null;
-    return {
-      id: `r${r.round}-${Date.now().toString(36)}-${(evSeq++).toString(36)}`,
-      round: r.round,
-      at: Date.now(),
-      slot: e.slot,
-      minute: e.minute,
-      playerId: e.playerId,
-      ticker: pr?.ticker ?? null,
-      name: pr?.name ?? null,
-      club: e.club,
-      code: e.code,
-      label: eventLabel(e.code),
-      points: eventPoints(e, kind, r),
-      ranked: !!e.playerId && !!r.bondedAtKickoff?.includes(e.playerId),
-    };
-  });
-  r.events = [...views.reverse(), ...r.events].slice(0, 80);
-  store.touch();
-  broadcast({ type: "match", events: views });
-}
-
-function entriesFor(r: RoundRuntime): { entries: RankEntry[]; projection: boolean } {
-  const w = windowForRound(r.round);
-  const ucl = w.kind === "ucl";
-  if (r.phase === "open" || !r.sim || !r.bondedAtKickoff) {
-    const entries = PLAYERS.filter((p) => bonded(p.id) && (!ucl || p.inUcl)).map((p) => ({
-      playerId: p.id,
-      position: p.position,
-      league: p.league,
-      points: avgForm(p.id),
-      goals: 0,
-      assists: 0,
-      minutes: 90,
-      ucl,
-    }));
-    return { entries, projection: true };
-  }
-  const entries: RankEntry[] = [];
-  for (const id of r.bondedAtKickoff) {
-    const st = r.sim.stats[id];
-    if (!st) continue;
-    const pr = PLAYERS_BY_ID[id]!;
-    entries.push({ playerId: id, position: pr.position, league: pr.league, points: scorePoints(st, pr.position, coefficientFor(w.kind, pr.league)), goals: st.goal ?? 0, assists: st.assist ?? 0, minutes: st.minutes, ucl });
-  }
-  return { entries, projection: false };
-}
+const machine = new RoundMachine(S.rounds, {
+  now: Date.now,
+  source,
+  lockLeadMs: FEED === "espn" ? 60_000 : 1_000,
+  admin: (cmd) => node.admin(ADMIN, cmd as Parameters<NodeApi["admin"]>[1]),
+  engine: async () => {
+    await refreshEngine();
+    return engineRounds;
+  },
+  snapshotPlayers: async (round) => {
+    const snap = await node.get<{ players: { player: number }[] } | null>(`/v1/view/rounds/${round}/snapshot`);
+    return (snap?.players ?? []).map((x) => byEngine.get(x.player)).filter((x): x is string => !!x);
+  },
+  touch: () => store.touch(),
+  log,
+  warn,
+  emit: (m) => broadcast(m),
+});
 
 function controller() {
   const bondedCount = PLAYERS.filter((p) => bonded(p.id)).length;
@@ -305,67 +261,69 @@ function boardViews(alloc: RoundAllocation): BoardView[] {
     });
 }
 
+const windowLabel = (r: { round: number; start: number; end: number }) => `Round ${r.round} · ${dayLabel(r.start)} → ${dayLabel(r.end - 1)}`;
+
 /**
- * Settle a round: computed → sent → recorded. The result (payouts, boards, form) is worked out once
- * and saved with fsync before RoundResult goes to the engine, so a crash anywhere re-sends exactly
- * the same payouts and records the round once.
+ * Work out a round's result once: payouts (scaled down if the vault can't cover them), boards, form.
+ * Nothing here talks to the engine; the caller saves it (fsync) before sending.
  */
-async function settle(r: RoundRuntime): Promise<void> {
-  if (!r.pending) {
-    advanceLive(r, 1);
-    const w = windowForRound(r.round);
-    const { entries } = entriesFor({ ...r, phase: "ended" });
-    const ctrl = controller();
-    const alloc = allocateRoundPool(buildBoards(entries, w.kind === "ucl"), ctrl.roundPool);
-    let payouts = Object.entries(alloc.playerPayouts)
-      .filter(([, usd]) => usd > 0)
-      .map(([id, usd]) => [S.ids[id]!, BigInt(Math.floor(usd * 1e6))] as [number, bigint])
-      .filter(([, a]) => a > 0n);
-    const total = payouts.reduce((a, [, x]) => a + x, 0n);
-    const vaultMicro = BigInt(Math.floor(vaultUsd * 1e6));
-    if (total > vaultMicro && total > 0n) payouts = payouts.map(([p, a]) => [p, (a * vaultMicro) / total] as [number, bigint]);
-    const bestRank: Record<string, number> = {};
-    for (const b of alloc.boards) for (const x of b.winners) bestRank[x.playerId] = Math.min(bestRank[x.playerId] ?? 99, x.rank);
-    const perPlayer: OracleResult["perPlayer"] = {};
-    for (const e of entries) {
-      if (e.minutes <= 0) continue;
-      const display = displayScore(e.points);
-      perPlayer[e.playerId] = { points: e.points, display, bestRank: bestRank[e.playerId] ?? null };
-      const f = (S.form[e.playerId] ??= seedForm(e.playerId));
-      f.push({ label: `R${r.round}`, round: r.round, score: display, rank: bestRank[e.playerId] ?? 99 });
-      if (f.length > 16) f.splice(0, f.length - 16);
-    }
-    if (alloc.allocated > 0) {
-      S.payHistory = pushPayHistory(S.payHistory, alloc.allocated);
-      S.prevBps = ctrl.bps;
-    }
-    r.pending = {
-      payouts: payouts.map(([p, a]) => [p, a.toString()]),
-      result: {
-        round: r.round,
-        windowLabel: `Round ${r.round} · ${dayLabel(r.kickoffAt)} ${new Date(r.kickoffAt).toISOString().slice(11, 16)} UTC`,
-        kind: w.kind,
-        settledAt: Date.now(),
-        pool: alloc.allocated,
-        bps: ctrl.bps,
-        effectiveRate: vaultUsd > 0 ? alloc.allocated / vaultUsd : 0,
-        boards: boardViews(alloc),
-        payouts: Object.fromEntries(Object.entries(alloc.playerPayouts).filter(([, v]) => v > 0)),
-        perPlayer,
-      },
-    };
-    store.flushNow(); // computed
+function computeResult(round: number, entries: RankEntry[], kind: WindowKind, label: string): { payouts: [number, string][]; result: OracleResult } {
+  const ctrl = controller();
+  const alloc = allocateRoundPool(buildBoards(entries, kind === "ucl"), ctrl.roundPool);
+  let payouts = Object.entries(alloc.playerPayouts)
+    .filter(([, usd]) => usd > 0)
+    .map(([id, usd]) => [S.ids[id]!, BigInt(Math.floor(usd * 1e6))] as [number, bigint])
+    .filter(([, a]) => a > 0n);
+  const total = payouts.reduce((a, [, x]) => a + x, 0n);
+  const vaultMicro = BigInt(Math.floor(vaultUsd * 1e6));
+  if (total > vaultMicro && total > 0n) payouts = payouts.map(([p, a]) => [p, (a * vaultMicro) / total] as [number, bigint]);
+  const bestRank: Record<string, number> = {};
+  for (const b of alloc.boards) for (const x of b.winners) bestRank[x.playerId] = Math.min(bestRank[x.playerId] ?? 99, x.rank);
+  const perPlayer: OracleResult["perPlayer"] = {};
+  for (const e of entries) {
+    if (e.minutes <= 0) continue;
+    const display = displayScore(e.points);
+    perPlayer[e.playerId] = { points: e.points, display, bestRank: bestRank[e.playerId] ?? null };
+    const f = (S.form[e.playerId] ??= seedForm(e.playerId));
+    f.push({ label: `R${round}`, round, score: display, rank: bestRank[e.playerId] ?? 99 });
+    if (f.length > 16) f.splice(0, f.length - 16);
   }
-  const { payouts, result } = r.pending;
+  if (alloc.allocated > 0) {
+    S.payHistory = pushPayHistory(S.payHistory, alloc.allocated);
+    S.prevBps = ctrl.bps;
+  }
+  return {
+    payouts: payouts.map(([p, a]) => [p, a.toString()]),
+    result: {
+      round,
+      windowLabel: label,
+      kind,
+      settledAt: Date.now(),
+      pool: alloc.allocated,
+      bps: ctrl.bps,
+      effectiveRate: vaultUsd > 0 ? alloc.allocated / vaultUsd : 0,
+      boards: boardViews(alloc),
+      payouts: Object.fromEntries(Object.entries(alloc.playerPayouts).filter(([, v]) => v > 0)),
+      perPlayer,
+    },
+  };
+}
+
+/**
+ * Send a computed result and record it: computed → sent → recorded. A crash anywhere re-sends exactly
+ * the saved payouts; the engine refuses a second copy (BadRound), which is checked against its counter
+ * before it counts as already applied.
+ */
+async function sendResult(round: number, pending: { payouts: [number, string][]; result: OracleResult }): Promise<void> {
+  const { payouts, result } = pending;
   let resultSeq: number | null = null;
   try {
-    resultSeq = (await node.admin(ADMIN, { RoundResult: { round: r.round, payouts: payouts.map(([p, a]) => [p, BigInt(a)] as [number, bigint]) } })).seq;
+    resultSeq = (await node.admin(ADMIN, { RoundResult: { round, payouts: payouts.map(([p, a]) => [p, BigInt(a)] as [number, bigint]) } })).seq;
   } catch (e: any) {
-    if (e.code !== "BadRound") throw e; // BadRound: already applied by an earlier attempt
+    if (e.code !== "BadRound") throw e;
+    await refreshEngine();
+    if (engineRounds.lastResult < round) throw e; // not applied: a real fault, retried next tick
   }
-  // sent → recorded: the latest results for the app, and the permanent row for Neon.
-  r.resultSent = true;
-  r.pending = null;
   S.results.unshift(result);
   S.results = S.results.slice(0, 40);
   S.outbox.push({
@@ -379,78 +337,76 @@ async function settle(r: RoundRuntime): Promise<void> {
     resultSeq,
     boards: { boards: result.boards, payouts: result.payouts, perPlayer: result.perPlayer, effectiveRate: result.effectiveRate },
   });
+  log(`round ${round} settled: $${result.pool.toFixed(2)} to ${payouts.length} players`);
+  broadcast({ type: "settled", round, pool: result.pool });
+}
+
+async function settle(r: Round): Promise<void> {
+  if (!r.pending) {
+    r.pending = computeResult(r.round, settlementEntries(r), r.kind, windowLabel(r));
+    r.stage = "computed";
+    store.flushNow(); // computed
+  }
+  await sendResult(r.round, r.pending);
+  machine.remove(r);
+  store.flushNow(); // recorded
+  await refreshEngine();
+}
+
+/**
+ * Cutover from the simulated rounds: a sim round already past its kickoff snapshot settles once from
+ * the stats it recorded (as they stood); one still open is dropped, and the machine plans that round
+ * number again on real fixtures (its calendar lock moves to the real kickoff).
+ */
+async function retireSimRound(): Promise<void> {
+  const r = S.round;
+  if (!r) return;
+  if (engineRounds.lastResult >= r.round || engineRounds.lastSnapshot < r.round) {
+    log(`cutover: sim round ${r.round} ${engineRounds.lastResult >= r.round ? "already settled" : "not under way"}; real rounds from here`);
+    S.round = null;
+    store.flushNow();
+    return;
+  }
+  if (!r.pending) {
+    const kind = windowForRound(r.round).kind;
+    const entries: RankEntry[] = [];
+    for (const id of r.bondedAtKickoff ?? []) {
+      const st = r.sim?.stats[id];
+      const pr = PLAYERS_BY_ID[id];
+      if (!st || !pr) continue;
+      entries.push({ playerId: id, position: pr.position, league: pr.league, points: scorePoints(st, pr.position, kind === "ucl" ? COEFFICIENTS.UCL : COEFFICIENTS[pr.league]), goals: st.goal ?? 0, assists: st.assist ?? 0, minutes: st.minutes, ucl: kind === "ucl" });
+    }
+    r.pending = computeResult(r.round, entries, kind, `Round ${r.round} · ${dayLabel(r.kickoffAt)} (simulated)`);
+    store.flushNow();
+  }
+  await sendResult(r.round, r.pending);
+  S.round = null;
   store.flushNow();
-  log(`round ${r.round} settled: $${result.pool.toFixed(2)} to ${payouts.length} players`);
-  broadcast({ type: "settled", round: r.round, pool: result.pool });
+  await refreshEngine();
+  log(`cutover: sim round ${r.round} settled from its recorded stats; real rounds from here`);
 }
 
 let busy = false;
 let lastErr = { msg: "", at: 0 };
+const report = (where: string, e: any) => {
+  const msg = `${where}: ${e?.message ?? e}`;
+  if (msg !== lastErr.msg || Date.now() - lastErr.at > 30_000) warn(msg);
+  lastErr = { msg, at: Date.now() };
+};
+
+/** Listings, the calendar and settlement. Cheap; once a second. */
 async function tick(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
-    await refreshEngine();
     await listDue();
-    const now = Date.now();
-    const r = syncRound(now);
-    if (r.phase === "open") {
-      if (!r.published) {
-        try {
-          await node.admin(ADMIN, { PublishCalendar: { round: r.round, lockTs: BigInt(Math.floor(r.kickoffAt / 1000)) } });
-        } catch (e: any) {
-          if (e.code !== "Locked") throw e; // an earlier run's lock has passed: snapshot now
-          r.kickoffAt = now;
-        }
-        r.published = true;
-        store.touch();
-      }
-      if (now >= r.kickoffAt + 1_200) {
-        try {
-          await node.admin(ADMIN, { Snapshot: { round: r.round } });
-        } catch (e: any) {
-          if (!(e.code === "BadRound" && engineRounds.lastSnapshot >= r.round)) throw e;
-        }
-        const snap = await node.get<{ players: { player: number }[] } | null>(`/v1/view/rounds/${r.round}/snapshot`);
-        r.bondedAtKickoff = (snap?.players ?? []).map((x) => byEngine.get(x.player)).filter((x): x is string => !!x);
-        r.plan = planFor(r);
-        r.sim = initialSimState(r.plan, r.seed ^ 0x5f3759df);
-        r.phase = "live";
-        r.phaseStartedAt = now;
-        r.liveEndsAt = now + LIVE_S * 1000;
-        r.phaseEndsAt = r.liveEndsAt;
-        r.settleAt = r.liveEndsAt + FREEZE_S * 1000;
-        store.touch();
-        log(`round ${r.round}: kickoff, ${r.bondedAtKickoff.length} players bonded at the snapshot`);
-        broadcast({ type: "snapshot", round: r.round });
-        broadcast({ type: "phase", round: r.round, phase: "live" });
-      }
-    } else if (r.phase === "live") {
-      if (!r.plan || !r.sim) {
-        r.plan = planFor(r);
-        r.sim = initialSimState(r.plan, r.seed ^ 0x5f3759df);
-        r.bondedAtKickoff ??= ((await node.get<any>(`/v1/view/rounds/${r.round}/snapshot`))?.players ?? []).map((x: any) => byEngine.get(x.player)).filter(Boolean);
-      }
-      advanceLive(r, (now - r.phaseStartedAt) / (r.liveEndsAt - r.phaseStartedAt));
-      if (now >= r.liveEndsAt) {
-        advanceLive(r, 1);
-        r.phase = "ended";
-        r.phaseStartedAt = now;
-        r.phaseEndsAt = r.settleAt;
-        store.touch();
-        broadcast({ type: "phase", round: r.round, phase: "ended" });
-      }
-    } else if (r.phase === "ended" && now >= r.settleAt && !r.resultSent) {
-      await settle(r);
-      await refreshEngine();
-      S.round = newRound(r.round + 1, Date.now());
-      store.touch();
-      broadcast({ type: "phase", round: r.round + 1, phase: "open" });
-    }
+    if (S.round) return await retireSimRound();
+    await machine.plan();
+    await machine.advance();
+    const r = machine.due(engineRounds.lastResult);
+    if (r) await settle(r);
   } catch (e: any) {
-    const msg = `tick: ${e.message ?? e}`;
-    if (msg !== lastErr.msg || Date.now() - lastErr.at > 30_000) warn(msg);
-    lastErr = { msg, at: Date.now() };
+    report("tick", e);
   } finally {
     busy = false;
   }
@@ -470,44 +426,131 @@ function avgForm(id: string): number {
   return f.length ? f.reduce((a, x) => a + x.score, 0) / f.length : PLAYERS_BY_ID[id]!.avgScore;
 }
 
-function liveScoreOf(r: RoundRuntime, id: string): number | null {
-  if (r.phase === "open" || !r.sim) return null;
-  const st = r.sim.stats[id];
-  if (!st) return null;
-  const pr = PLAYERS_BY_ID[id]!;
-  return displayScore(scorePoints(st, pr.position, coefficientFor(windowForRound(r.round).kind, pr.league)));
+const hhmm = (t: number) => new Date(t).toISOString().slice(11, 16);
+const slotOf = (f: Fixture) => (source.clock === "demo" ? `${hhmm(f.kickoff)} UTC` : `${dayLabel(f.kickoff).slice(0, 3)} ${hhmm(f.kickoff)}`);
+
+/** Each player's fixture in a round (by the team ESPN has him at, or the squad he was named in). */
+function fixtureIndex(r: Round): Map<string, Fixture> {
+  const byTeam = new Map<string, Fixture>();
+  for (const f of r.fixtures) {
+    if (!byTeam.has(f.homeId)) byTeam.set(f.homeId, f);
+    if (!byTeam.has(f.awayId)) byTeam.set(f.awayId, f);
+  }
+  const out = new Map<string, Fixture>();
+  for (const p of PLAYERS) {
+    const t = teamOf(p.id);
+    const f = t ? byTeam.get(t) : undefined;
+    if (f) out.set(p.id, f);
+  }
+  for (const m of Object.values(r.matches)) {
+    const f = r.fixtures.find((x) => x.id === m.fixture.id) ?? m.fixture;
+    for (const id of m.squad) if (!out.has(id)) out.set(id, f);
+  }
+  return out;
 }
 
-function playsThisWindow(r: RoundRuntime, id: string): boolean {
-  return windowForRound(r.round).kind === "league" || !!PLAYERS_BY_ID[id]?.inUcl;
+/** The round's span on the clock: first kickoff to the (expected, then actual) last full time. */
+function spanOf(r: Round): { first: number; last: number } {
+  const first = r.fixtures[0]?.kickoff ?? r.lockAt;
+  const expected = Math.max(...r.fixtures.map((f) => (f.endedAt ?? f.kickoff + (source.clock === "demo" ? (LIVE_S * 1000 * 3) / 5 : MATCH_MS))), first + 1);
+  return { first, last: r.finalAt ?? expected };
 }
 
-/** The round's window on the compressed clock: its real kickoff, whistle and settle times. */
-function simWindow(r: RoundRuntime): RoundState["window"] {
-  const base = windowForRound(r.round);
-  const day = dayLabel(r.kickoffAt);
-  return { ...base, title: base.kind === "ucl" ? "Champions League round" : "League round", firstKickoff: r.kickoffAt, lastWhistle: r.liveEndsAt, freezeAt: r.settleAt, days: [day], fromLabel: day, toLabel: day };
+function matchWindow(r: Round): RoundState["window"] {
+  const { first, last } = spanOf(r);
+  const days: string[] = [];
+  for (const f of r.fixtures) {
+    const d = dayLabel(f.kickoff);
+    if (!days.includes(d)) days.push(d);
+  }
+  const weekend = new Date(r.start).getUTCDay() === 5;
+  const title = r.kind === "ucl" ? "Champions League midweek" : weekend ? "League weekend" : "League midweek";
+  return {
+    round: r.round,
+    kind: r.kind,
+    title: source.clock === "demo" ? `${title} (replay)` : title,
+    firstKickoff: first,
+    lastWhistle: last,
+    freezeAt: r.freezeAt ?? last + FREEZE_S * 1000,
+    days,
+    fromLabel: days[0] ?? dayLabel(first),
+    toLabel: days[days.length - 1] ?? dayLabel(last),
+  };
 }
 
-type RoundView = Omit<RoundState, "my"> & { payouts: Record<string, number> };
-let cachedView: { at: number; v: RoundView } | null = null;
-function roundView(): RoundView {
+type RoundView = Omit<RoundState, "my"> & { payouts: Record<string, number>; seq: number };
+
+function emptyView(): RoundView {
   const now = Date.now();
-  if (cachedView && now - cachedView.at < 400) return cachedView.v;
-  const r = S.round ?? newRound(engineRounds.lastResult + 1, now);
-  const w = simWindow(r);
   const ctrl = controller();
-  const { entries, projection } = entriesFor(r);
-  const alloc = allocateRoundPool(buildBoards(entries, w.kind === "ucl"), ctrl.roundPool);
-  const plan = currentPlan(r);
-  const fixtures = Object.values(plan.clubs)
-    .map((c) => ({ club: c.club, slot: c.label, kickoff: c.kickoff, span: plan.span }))
-    .sort((a, b) => a.kickoff - b.kickoff);
+  const label = dayLabel(now);
+  return {
+    seq: 0,
+    round: engineRounds.lastResult + 1,
+    window: { round: engineRounds.lastResult + 1, kind: "league", title: "Next matchday", firstKickoff: now, lastWhistle: now, freezeAt: now, days: [label], fromLabel: label, toLabel: label },
+    phase: "open",
+    phaseStartedAt: now,
+    phaseEndsAt: now,
+    clockMode: source.clock,
+    liveProgress: 0,
+    fixtures: [],
+    pool: { vault: vaultUsd, usd: ctrl.roundPool, bps: ctrl.bps, effectiveRate: ctrl.effectiveRate, capped: ctrl.capped },
+    projection: true,
+    scores: [],
+    boards: [],
+    events: [],
+    totals: { goals: 0, assists: 0, shotsOnTarget: 0, saves: 0, cards: 0 },
+    payouts: {},
+  };
+}
+
+function buildRoundView(): RoundView {
+  const r = machine.focus();
+  if (!r) return emptyView();
+  const now = Date.now();
+  const phase = phaseOf(r);
+  const w = matchWindow(r);
+  const ctrl = controller();
+  const t = totals(r);
+  const where = fixtureIndex(r);
+  const projection = phase === "open" || !r.bondedAtKickoff;
+  const entries: RankEntry[] = projection
+    ? PLAYERS.filter((p) => bonded(p.id) && where.has(p.id)).map((p) => ({ playerId: p.id, position: p.position, league: p.league, points: avgForm(p.id), goals: 0, assists: 0, minutes: 90, ucl: where.get(p.id)!.comp === "UCL" }))
+    : r.bondedAtKickoff!.filter((id) => PLAYERS_BY_ID[id] && t.has(id)).map((id) => {
+        const x = t.get(id)!;
+        const pr = PLAYERS_BY_ID[id]!;
+        return { playerId: id, position: pr.position, league: pr.league, points: x.points, goals: x.goals, assists: x.assists, minutes: x.minutes, ucl: x.ucl };
+      });
+  const alloc = allocateRoundPool(buildBoards(entries, r.kind === "ucl"), ctrl.roundPool);
+  const { first, last } = spanOf(r);
+  const liveSpan = Math.max(1, last - first);
+
+  // The matchday strip: one mark per club, placed along the live phase.
+  const seen = new Set<string>();
+  const fixtures: RoundState["fixtures"] = [];
+  for (const f of r.fixtures) {
+    for (const [id, name] of [
+      [f.homeId, f.homeName],
+      [f.awayId, f.awayName],
+    ] as const) {
+      const club = clubName(id, name);
+      if (seen.has(club)) continue;
+      seen.add(club);
+      fixtures.push({ club, slot: slotOf(f), kickoff: Math.min(1, Math.max(0, (f.kickoff - first) / liveSpan)), span: Math.min(1, (source.clock === "demo" ? (LIVE_S * 1000 * 3) / 5 : MATCH_MS) / liveSpan) });
+    }
+  }
+
+  const bondedSet = r.bondedAtKickoff ? new Set(r.bondedAtKickoff) : null;
   const scores: LiveScoreView[] = listedPlayers()
-    .filter((p) => playsThisWindow(r, p.id))
+    .filter((p) => where.has(p.id))
     .map((p) => {
-      const st = r.sim?.stats[p.id];
-      const points = st ? scorePoints(st, p.position, coefficientFor(w.kind, p.league)) : 0;
+      const f = where.get(p.id)!;
+      const cur = r.fixtures.find((x) => x.id === f.id) ?? f;
+      const m = r.matches[f.id];
+      const x = t.get(p.id);
+      const points = x?.points ?? 0;
+      const done = DONE.includes(cur.state);
+      const playing = m && m.squad.length ? m.squad.includes(p.id) && !(done && (m.lines[p.id]?.minutes ?? 0) === 0) : cur.state !== "pst" && cur.state !== "off";
       return {
         playerId: p.id,
         ticker: p.ticker,
@@ -515,53 +558,81 @@ function roundView(): RoundView {
         position: p.position,
         league: p.league,
         club: p.club,
-        bondedAtKickoff: r.bondedAtKickoff ? r.bondedAtKickoff.includes(p.id) : bonded(p.id),
-        playing: !!plan.players[p.id],
-        slot: plan.clubs[p.club]?.label ?? null,
-        matchMinute: r.plan ? matchMinute(r.plan, p.club, r.liveProgress) : -1,
-        minutes: st?.minutes ?? 0,
+        bondedAtKickoff: bondedSet ? bondedSet.has(p.id) : bonded(p.id),
+        playing,
+        slot: slotOf(cur),
+        matchMinute: phase === "open" ? -1 : cur.state === "pre" || cur.state === "pst" || cur.state === "off" ? (done ? 90 : -1) : cur.minute,
+        minutes: x?.minutes ?? 0,
         points,
         display: displayScore(points),
-        goals: st?.goal ?? 0,
-        assists: st?.assist ?? 0,
+        goals: x?.goals ?? 0,
+        assists: x?.assists ?? 0,
       };
     })
-    .sort((a, b) => b.points - a.points);
-  const totals = { goals: 0, assists: 0, shotsOnTarget: 0, saves: 0, cards: 0 };
-  for (const st of Object.values(r.sim?.stats ?? {})) {
-    totals.goals += st.goal ?? 0;
-    totals.assists += st.assist ?? 0;
-    totals.shotsOnTarget += st.shotOnTarget ?? 0;
-    totals.saves += st.save ?? 0;
-    totals.cards += (st.yellow ?? 0) + (st.red ?? 0);
+    .sort((a, b) => b.points - a.points || (a.playerId < b.playerId ? -1 : a.playerId > b.playerId ? 1 : 0));
+
+  const sum = { goals: 0, assists: 0, shotsOnTarget: 0, saves: 0, cards: 0 };
+  for (const x of t.values()) {
+    sum.goals += x.line.goal ?? 0;
+    sum.assists += x.line.assist ?? 0;
+    sum.shotsOnTarget += x.line.shotOnTarget ?? 0;
+    sum.saves += x.line.save ?? 0;
+    sum.cards += (x.line.yellow ?? 0) + (x.line.red ?? 0);
   }
-  const v: RoundView = {
+
+  const fixtureById = new Map(r.fixtures.map((f) => [f.id, f]));
+  const events: MatchEventView[] = r.feed.map((e) => {
+    const pr = e.player ? PLAYERS_BY_ID[e.player] : null;
+    const f = fixtureById.get(e.fixture);
+    return {
+      id: e.id,
+      round: r.round,
+      at: e.at,
+      slot: f ? slotOf(f) : "",
+      minute: e.minute,
+      playerId: e.player,
+      ticker: pr?.ticker ?? null,
+      name: pr?.name ?? null,
+      club: pr?.club ?? (f ? `${clubName(f.homeId, f.homeName)} v ${clubName(f.awayId, f.awayName)}` : ""),
+      code: e.code,
+      label: eventLabel(e.code),
+      points: feedPoints(r, e),
+      ranked: !!e.player && !!bondedSet?.has(e.player),
+    };
+  });
+
+  const [phaseStartedAt, phaseEndsAt] =
+    phase === "open" ? [r.plannedAt, r.lockAt] : phase === "live" ? [r.lockAt, Math.max(last, now + 60_000)] : [r.finalAt ?? last, r.freezeAt ?? last];
+  return {
+    seq: 0,
     round: r.round,
     window: w,
-    phase: r.phase,
-    phaseStartedAt: r.phaseStartedAt,
-    phaseEndsAt: r.phaseEndsAt,
-    clockMode: "demo",
-    liveProgress: r.liveProgress,
+    phase,
+    phaseStartedAt,
+    phaseEndsAt,
+    clockMode: source.clock,
+    // Rounded so a long real window doesn't send a patch every second for a move nobody can see.
+    liveProgress: phase === "open" ? 0 : phase === "live" ? Math.round(Math.min(1, Math.max(0, (now - first) / liveSpan)) * 1000) / 1000 : 1,
     fixtures,
     pool: { vault: vaultUsd, usd: ctrl.roundPool, bps: ctrl.bps, effectiveRate: ctrl.effectiveRate, capped: ctrl.capped },
     projection,
     scores,
     boards: boardViews(alloc),
-    events: r.events,
-    totals,
+    events,
+    totals: sum,
     payouts: alloc.playerPayouts,
   };
-  cachedView = { at: now, v };
-  return v;
 }
 
 function playersView() {
-  const r = S.round;
+  const r = machine.focus();
+  const t = r && phaseOf(r) !== "open" ? totals(r) : null;
+  const where = r ? fixtureIndex(r) : null;
   const last = S.results[0];
   return PLAYERS.map((p) => {
     const f = formOf(p.id);
     const mine = last?.perPlayer[p.id];
+    const x = t?.get(p.id);
     return {
       id: p.id,
       engineId: S.ids[p.id],
@@ -572,10 +643,50 @@ function playersView() {
       form: f.slice(-8),
       lastScore: mine?.display ?? f[f.length - 1]?.score ?? null,
       lastBoardRank: mine?.bestRank ?? null,
-      liveScore: r ? liveScoreOf(r, p.id) : null,
-      playsThisWindow: r ? playsThisWindow(r, p.id) : true,
+      liveScore: x ? displayScore(x.points) : null,
+      playsThisWindow: where ? where.has(p.id) : true,
     };
   });
+}
+
+// ------------------------------------------------------------------ precomputed responses
+
+/** A JSON body built once and served many times: gzipped once, with an ETag for 304s. */
+interface Body {
+  json: string;
+  gz: Uint8Array<ArrayBuffer>;
+  etag: string;
+}
+const bodyOf = (v: unknown): Body => {
+  const json = JSON.stringify(v);
+  return { json, gz: Bun.gzipSync(json) as Uint8Array<ArrayBuffer>, etag: `"${Bun.hash(json).toString(36)}"` };
+};
+
+/**
+ * The round view, rebuilt once a second (not per request). When it changes, the app gets a patch over
+ * the stream (live-patch.ts) instead of refetching it.
+ */
+let view: { v: RoundView; body: Body } | null = null;
+function rebuildView(): void {
+  const next = buildRoundView();
+  if (!view) {
+    next.seq = 1;
+    view = { v: next, body: bodyOf(next) };
+    return;
+  }
+  next.seq = view.v.seq + 1;
+  const patch = diffView(view.v as unknown as PatchableView, next as unknown as PatchableView);
+  if (!patch) return;
+  view = { v: next, body: bodyOf(next) };
+  broadcast({ type: "round", patch });
+  // New feed lines also go out on their own (toasts, sounds).
+  if (patch.events?.add?.length) broadcast({ type: "match", events: patch.events.add });
+}
+
+let players: { at: number; body: Body } | null = null;
+function playersBody(): Body {
+  if (!players || Date.now() - players.at > 1_000) players = { at: Date.now(), body: bodyOf({ ids: S.ids, players: playersView() }) };
+  return players.body;
 }
 
 // ------------------------------------------------------------------ HTTP + live updates
@@ -585,11 +696,21 @@ function broadcast(msg: unknown): void {
   const s = JSON.stringify(msg);
   for (const ws of sockets) ws.send(s);
 }
-// The clock between phase changes: lets the app's countdowns stay honest without polling.
-setInterval(() => broadcast({ type: "clock" }), 15_000);
 
-const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, authorization, x-admin-token", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-max-age": "7200" };
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "content-type, authorization, x-admin-token, if-none-match",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-expose-headers": "etag, x-server-now",
+  "access-control-max-age": "7200",
+};
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", ...CORS } });
+function serve(req: Request, b: Body): Response {
+  const headers: Record<string, string> = { "content-type": "application/json", "cache-control": "no-cache", etag: b.etag, "x-server-now": String(Date.now()), vary: "accept-encoding", ...CORS };
+  if (req.headers.get("if-none-match") === b.etag) return new Response(null, { status: 304, headers });
+  if (/\bgzip\b/.test(req.headers.get("accept-encoding") ?? "")) return new Response(b.gz, { headers: { ...headers, "content-encoding": "gzip" } });
+  return new Response(b.json, { headers });
+}
 
 async function faucet(req: Request): Promise<Response> {
   const body = (await req.json().catch(() => ({}))) as { address?: string };
@@ -667,6 +788,33 @@ async function profile(req: Request): Promise<Response> {
   return json({ ok: true });
 }
 
+/** Devnet: end the focused round's current phase now (demos and tests). Replays only, but the freeze. */
+function skip(): { ok: boolean; round?: number; phase?: string; error?: string } {
+  const r = machine.focus();
+  if (!r) return { ok: false, error: "no round" };
+  const now = Date.now();
+  const phase = phaseOf(r);
+  const shift = (ms: number) => {
+    r.fixtures = r.fixtures.map((f) => ({ ...f, kickoff: f.kickoff - ms }));
+    r.lastRefresh = 0;
+  };
+  if (phase === "open") {
+    if (source.name !== "replay") return { ok: false, error: "real kickoffs can't be moved" };
+    // Kickoff in 2 s: the engine's published lock moves too (it must stay in the future).
+    const to = now + 2_000;
+    shift(r.lockAt - to);
+    r.lockAt = to;
+    r.stage = "planned";
+  } else if (phase === "live") {
+    if (source.name !== "replay") return { ok: false, error: "real matches can't be skipped" };
+    const lastKick = Math.max(...r.fixtures.map((f) => f.kickoff));
+    shift(lastKick - (now - (LIVE_S * 1000 * 3) / 5 - 1_000));
+  } else if (r.freezeAt) r.freezeAt = now;
+  store.touch();
+  void tick();
+  return { ok: true, round: r.round, phase };
+}
+
 Bun.serve({
   port: PORT,
   hostname: process.env.ORACLE_HOST || "127.0.0.1",
@@ -679,12 +827,26 @@ Bun.serve({
     }
     try {
       switch (url.pathname) {
-        case "/v1/health":
-          return json({ ok: true, round: S.round?.round ?? null, phase: S.round?.phase ?? null, listed: Object.keys(S.listedAt).length, openFaucet: OPEN_FAUCET, neon: { ...neonStatus, outbox: S.outbox.length, dead: S.outboxDead.length } });
+        case "/v1/health": {
+          const r = machine.focus();
+          const lag = [...feedStats.lagMs].sort((a, b) => a - b);
+          return json({
+            ok: true,
+            round: r?.round ?? null,
+            phase: r ? phaseOf(r) : null,
+            stage: r?.stage ?? null,
+            rounds: S.rounds.map((x) => ({ round: x.round, stage: x.stage, fixtures: x.fixtures.length, live: x.fixtures.filter((f) => f.state === "live" || f.state === "ht").length, done: x.fixtures.filter((f) => DONE.includes(f.state)).length, lockAt: x.lockAt, freezeAt: x.freezeAt })),
+            feed: { source: source.name, requests: feedStats.requests, failures: feedStats.failures, rejected: feedStats.rejected, lastOkAt: feedStats.lastOkAt || null, lagP50: lag[Math.floor(lag.length / 2)] ?? null },
+            listed: Object.keys(S.listedAt).length,
+            openFaucet: OPEN_FAUCET,
+            neon: { ...neonStatus, outbox: S.outbox.length, dead: S.outboxDead.length },
+          });
+        }
         case "/v1/players":
-          return json({ ids: S.ids, players: playersView() });
+          return serve(req, playersBody());
         case "/v1/round":
-          return json({ ...roundView(), serverNow: Date.now() });
+          if (!view) rebuildView();
+          return serve(req, view!.body);
         case "/v1/rounds":
           return json(S.results.slice(0, Math.min(40, Number(url.searchParams.get("limit") ?? 10))));
         case "/v1/faucet":
@@ -692,23 +854,9 @@ Bun.serve({
         case "/v1/profile":
           return req.method === "POST" ? profile(req) : json({ error: "POST only" }, 405);
         case "/v1/admin/skip": {
-          // Devnet only: end the current phase now (demos and tests).
           if (req.headers.get("x-admin-token") !== ADMIN) return json({ error: "bad admin token" }, 401);
-          const r = S.round;
-          if (r) {
-            const now = Date.now();
-            if (r.phase === "open") {
-              // Kickoff in 2 s: the engine's published lock moves too (it must stay in the future).
-              r.kickoffAt = now + 2_000;
-              r.phaseEndsAt = r.kickoffAt;
-              r.published = false;
-            }
-            else if (r.phase === "live") r.liveEndsAt = now;
-            else r.settleAt = now;
-            store.touch();
-            void tick();
-          }
-          return json({ ok: true, round: r?.round, phase: r?.phase });
+          const out = skip();
+          return json(out, out.ok ? 200 : 409);
         }
       }
     } catch (e: any) {
@@ -719,7 +867,8 @@ Bun.serve({
   websocket: {
     open(ws) {
       sockets.add(ws);
-      ws.send(JSON.stringify({ type: "hello", round: S.round?.round ?? null, phase: S.round?.phase ?? null }));
+      const r = machine.focus();
+      ws.send(JSON.stringify({ type: "hello", round: r?.round ?? null, phase: r ? phaseOf(r) : null, seq: view?.v.seq ?? 0 }));
     },
     close(ws) {
       sockets.delete(ws);
@@ -730,6 +879,7 @@ Bun.serve({
 
 // ------------------------------------------------------------------ boot
 
+await takeLock();
 assignIds();
 for (;;) {
   try {
@@ -742,15 +892,22 @@ for (;;) {
 }
 for (const p of PLAYERS) if (listed(p.id)) S.listedAt[p.id] ??= Date.now();
 planListings();
-log(`listening on http://127.0.0.1:${PORT} · rounds: ${OPEN_S}s open, ${LIVE_S}s live, ${FREEZE_S}s freeze · faucet ${OPEN_FAUCET ? "open (no Privy check)" : "Privy-verified"}`);
+followNode();
+log(`listening on http://127.0.0.1:${PORT} · match data: ${source.name}${FEED === "replay" ? ` (${OPEN_S}s open, ${LIVE_S}s live)` : ""}, stats final ${FREEZE_S}s after the last whistle · faucet ${OPEN_FAUCET ? "open (no Privy check)" : "Privy-verified"}`);
 await tick();
 setInterval(() => void tick(), 1_000);
+setInterval(() => void machine.poll().catch((e) => report("feed", e)), 1_000);
+setInterval(() => {
+  try {
+    rebuildView();
+  } catch (e: any) {
+    report("view", e);
+  }
+}, 1_000);
 startFlusher(store);
-process.on("SIGINT", () => {
+const stop = () => {
   store.flush();
   process.exit(0);
-});
-process.on("SIGTERM", () => {
-  store.flush();
-  process.exit(0);
-});
+};
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);

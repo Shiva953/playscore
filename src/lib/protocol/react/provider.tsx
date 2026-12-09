@@ -121,7 +121,9 @@ function keysFor(e: ProtocolEvent): QueryKey[] {
         ...(e.trade.mine ? [qk.portfolio(), qk.valueAll()] : []),
       ];
     case "match":
-      return [qk.round(), qk.players()];
+      return e.patched ? [qk.players()] : [qk.round(), qk.players()];
+    case "round":
+      return []; // patched straight into the cache (see the provider)
     case "clock":
       return [qk.round()];
     case "order-filled":
@@ -261,6 +263,11 @@ export function ProtocolProvider({ children }: { children: ReactNode }) {
                 )
               : old
         );
+        useLink.getState().touch();
+        return;
+      }
+      if (e.type === "round") {
+        queryClient.setQueryData(qk.round(), e.round);
         useLink.getState().touch();
         return;
       }

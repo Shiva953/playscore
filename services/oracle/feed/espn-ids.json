@@ -1,0 +1,2080 @@
+{
+ "builtAt": "2026-12-09T12:03:02.088Z",
+ "clubs": {
+  "Real Madrid": {
+   "league": "LAL",
+   "espnTeamId": "86",
+   "espnName": "Real Madrid"
+  },
+  "Paris Saint-Germain": {
+   "league": "L1",
+   "espnTeamId": "160",
+   "espnName": "Paris Saint-Germain"
+  },
+  "Manchester City": {
+   "league": "PL",
+   "espnTeamId": "382",
+   "espnName": "Manchester City"
+  },
+  "FC Barcelona": {
+   "league": "LAL",
+   "espnTeamId": "83",
+   "espnName": "Barcelona"
+  },
+  "Athletic Bilbao": {
+   "league": "LAL",
+   "espnTeamId": "93",
+   "espnName": "Athletic Club"
+  },
+  "Bayern Munich": {
+   "league": "BUN",
+   "espnTeamId": "132",
+   "espnName": "Bayern Munich"
+  },
+  "Brighton & Hove Albion": {
+   "league": "PL",
+   "espnTeamId": "331",
+   "espnName": "Brighton & Hove Albion"
+  },
+  "Arsenal": {
+   "league": "PL",
+   "espnTeamId": "359",
+   "espnName": "Arsenal"
+  },
+  "RB Leipzig": {
+   "league": "BUN",
+   "espnTeamId": "11420",
+   "espnName": "RB Leipzig"
+  },
+  "Sunderland": {
+   "league": "PL",
+   "espnTeamId": "366",
+   "espnName": "Sunderland"
+  },
+  "Bayer Leverkusen": {
+   "league": "BUN",
+   "espnTeamId": "131",
+   "espnName": "Bayer Leverkusen"
+  },
+  "VfB Stuttgart": {
+   "league": "BUN",
+   "espnTeamId": "134",
+   "espnName": "VfB Stuttgart"
+  },
+  "Juventus": {
+   "league": "SA",
+   "espnTeamId": "111",
+   "espnName": "Juventus"
+  },
+  "Como": {
+   "league": "SA",
+   "espnTeamId": "2572",
+   "espnName": "Como"
+  },
+  "Borussia Dortmund": {
+   "league": "BUN",
+   "espnTeamId": "124",
+   "espnName": "Borussia Dortmund"
+  },
+  "Bournemouth": {
+   "league": "PL",
+   "espnTeamId": "349",
+   "espnName": "AFC Bournemouth"
+  },
+  "Liverpool": {
+   "league": "PL",
+   "espnTeamId": "364",
+   "espnName": "Liverpool"
+  },
+  "Aston Villa": {
+   "league": "PL",
+   "espnTeamId": "362",
+   "espnName": "Aston Villa"
+  },
+  "Inter": {
+   "league": "SA",
+   "espnTeamId": "110",
+   "espnName": "Internazionale"
+  },
+  "Chelsea": {
+   "league": "PL",
+   "espnTeamId": "363",
+   "espnName": "Chelsea"
+  },
+  "Feyenoord": {
+   "league": "ERE",
+   "espnTeamId": "142",
+   "espnName": "Feyenoord Rotterdam"
+  },
+  "Club Brugge": {
+   "league": "BPL",
+   "espnTeamId": "570",
+   "espnName": "Club Brugge"
+  },
+  "Atletico Madrid": {
+   "league": "LAL",
+   "espnTeamId": "1068",
+   "espnName": "Atlético Madrid"
+  },
+  "AFC Ajax": {
+   "league": "ERE",
+   "espnTeamId": "139",
+   "espnName": "Ajax Amsterdam"
+  },
+  "Brentford": {
+   "league": "PL",
+   "espnTeamId": "337",
+   "espnName": "Brentford"
+  },
+  "LOSC Lille": {
+   "league": "L1",
+   "espnTeamId": "166",
+   "espnName": "Lille"
+  },
+  "Celta Vigo": {
+   "league": "LAL",
+   "espnTeamId": "85",
+   "espnName": "Celta Vigo"
+  },
+  "Tottenham Hotspur": {
+   "league": "PL",
+   "espnTeamId": "367",
+   "espnName": "Tottenham Hotspur"
+  },
+  "Newcastle United": {
+   "league": "PL",
+   "espnTeamId": "361",
+   "espnName": "Newcastle United"
+  },
+  "Manchester United": {
+   "league": "PL",
+   "espnTeamId": "360",
+   "espnName": "Manchester United"
+  },
+  "Atalanta": {
+   "league": "SA",
+   "espnTeamId": "105",
+   "espnName": "Atalanta"
+  },
+  "Sporting CP": {
+   "league": "LPO",
+   "espnTeamId": "2250",
+   "espnName": "Sporting CP"
+  },
+  "Crystal Palace": {
+   "league": "PL",
+   "espnTeamId": "384",
+   "espnName": "Crystal Palace"
+  },
+  "NEC Nijmegen": {
+   "league": "ERE",
+   "espnTeamId": "147",
+   "espnName": "NEC Nijmegen"
+  },
+  "AS Roma": {
+   "league": "SA",
+   "espnTeamId": "104",
+   "espnName": "AS Roma"
+  },
+  "Villarreal": {
+   "league": "LAL",
+   "espnTeamId": "102",
+   "espnName": "Villarreal"
+  },
+  "Real Sociedad": {
+   "league": "LAL",
+   "espnTeamId": "89",
+   "espnName": "Real Sociedad"
+  },
+  "Royale Union Saint-Gilloise": {
+   "league": "BPL",
+   "espnTeamId": "5807",
+   "espnName": "Union St.-Gilloise"
+  },
+  "Eintracht Frankfurt": {
+   "league": "BUN",
+   "espnTeamId": "125",
+   "espnName": "Eintracht Frankfurt"
+  },
+  "RC Lens": {
+   "league": "L1",
+   "espnTeamId": "175",
+   "espnName": "Lens"
+  },
+  "Benfica": {
+   "league": "LPO",
+   "espnTeamId": "1929",
+   "espnName": "Benfica"
+  },
+  "Borussia M'gladbach": {
+   "league": "BUN",
+   "espnTeamId": "268",
+   "espnName": "Borussia Mönchengladbach"
+  },
+  "FC Koln": {
+   "league": "BUN",
+   "espnTeamId": "122",
+   "espnName": "FC Cologne"
+  },
+  "SSC Napoli": {
+   "league": "SA",
+   "espnTeamId": "114",
+   "espnName": "Napoli"
+  },
+  "Sint-Truidense VV": {
+   "league": "BPL",
+   "espnTeamId": "936",
+   "espnName": "Sint-Truidense"
+  },
+  "Olympique Lyonnais": {
+   "league": "L1",
+   "espnTeamId": "167",
+   "espnName": "Lyon"
+  },
+  "AS Monaco": {
+   "league": "L1",
+   "espnTeamId": "174",
+   "espnName": "AS Monaco"
+  },
+  "Lazio": {
+   "league": "SA",
+   "espnTeamId": "112",
+   "espnName": "Lazio"
+  },
+  "Real Betis": {
+   "league": "LAL",
+   "espnTeamId": "244",
+   "espnName": "Real Betis"
+  },
+  "PSV Eindhoven": {
+   "league": "ERE",
+   "espnTeamId": "148",
+   "espnName": "PSV Eindhoven"
+  },
+  "AC Milan": {
+   "league": "SA",
+   "espnTeamId": "103",
+   "espnName": "AC Milan"
+  },
+  "SC Paderborn 07": {
+   "league": "BUN",
+   "espnTeamId": "3307",
+   "espnName": "SC Paderborn 07"
+  },
+  "Fulham": {
+   "league": "PL",
+   "espnTeamId": "370",
+   "espnName": "Fulham"
+  },
+  "FC Twente": {
+   "league": "ERE",
+   "espnTeamId": "152",
+   "espnName": "FC Twente"
+  },
+  "FC Porto": {
+   "league": "LPO",
+   "espnTeamId": "437",
+   "espnName": "FC Porto"
+  },
+  "FC Augsburg": {
+   "league": "BUN",
+   "espnTeamId": "3841",
+   "espnName": "FC Augsburg"
+  },
+  "Stade Rennais": {
+   "league": "L1",
+   "espnTeamId": "169",
+   "espnName": "Stade Rennais"
+  },
+  "Everton": {
+   "league": "PL",
+   "espnTeamId": "368",
+   "espnName": "Everton"
+  },
+  "Leeds United": {
+   "league": "PL",
+   "espnTeamId": "357",
+   "espnName": "Leeds United"
+  },
+  "Venezia": {
+   "league": "SA",
+   "espnTeamId": "17530",
+   "espnName": "Venezia"
+  },
+  "Sassuolo": {
+   "league": "SA",
+   "espnTeamId": "3997",
+   "espnName": "Sassuolo"
+  },
+  "RC Strasbourg": {
+   "league": "L1",
+   "espnTeamId": "180",
+   "espnName": "Strasbourg"
+  },
+  "Olympique de Marseille": {
+   "league": "L1",
+   "espnTeamId": "176",
+   "espnName": "Marseille"
+  },
+  "1. FC Union Berlin": {
+   "league": "BUN",
+   "espnTeamId": "598",
+   "espnName": "1. FC Union Berlin"
+  },
+  "TSG Hoffenheim": {
+   "league": "BUN",
+   "espnTeamId": "7911",
+   "espnName": "TSG Hoffenheim"
+  },
+  "Nottingham Forest": {
+   "league": "PL",
+   "espnTeamId": "393",
+   "espnName": "Nottingham Forest"
+  },
+  "Lecce": {
+   "league": "SA",
+   "espnTeamId": "113",
+   "espnName": "Lecce"
+  },
+  "Udinese": {
+   "league": "SA",
+   "espnTeamId": "118",
+   "espnName": "Udinese"
+  },
+  "Ipswich Town": {
+   "league": "PL",
+   "espnTeamId": "373",
+   "espnName": "Ipswich Town"
+  }
+ },
+ "players": {
+  "bellingham": {
+   "espnId": "291281",
+   "espnName": "Jude Bellingham",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "neves": {
+   "espnId": "355061",
+   "espnName": "João Neves",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "mbappe": {
+   "espnId": "231388",
+   "espnName": "Kylian Mbappé",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "haaland": {
+   "espnId": "253989",
+   "espnName": "Erling Haaland",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "cubarsi": {
+   "espnId": "368992",
+   "espnName": "Pau Cubarsí",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "simon": {
+   "espnId": "222375",
+   "espnName": "Unai Simón",
+   "espnClub": "Athletic Bilbao",
+   "how": "exact"
+  },
+  "pacho": {
+   "espnId": "287005",
+   "espnName": "Willian Pacho",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "olise": {
+   "espnId": "286831",
+   "espnName": "Michael Olise",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "vuskovic": {
+   "espnId": "364962",
+   "espnName": "Luka Vuskovic",
+   "espnClub": "Brighton & Hove Albion",
+   "how": "exact"
+  },
+  "pedri": {
+   "espnId": "250465",
+   "espnName": "Pedri",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "rice": {
+   "espnId": "238262",
+   "espnName": "Declan Rice",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "nusa": {
+   "espnId": "319368",
+   "espnName": "Antonio Nusa",
+   "espnClub": "RB Leipzig",
+   "how": "exact"
+  },
+  "dembele": {
+   "espnId": "229744",
+   "espnName": "Ousmane Dembélé",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "roefs": {
+   "espnId": "301449",
+   "espnName": "Robin Roefs",
+   "espnClub": "Sunderland",
+   "how": "exact"
+  },
+  "magalhaes": {
+   "espnId": "236322",
+   "espnName": "Gabriel Magalhães",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "guehi": {
+   "espnId": "265907",
+   "espnName": "Marc Guéhi",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "maza": {
+   "espnId": "361212",
+   "espnName": "Ibrahim Maza",
+   "espnClub": "Bayer Leverkusen",
+   "how": "exact"
+  },
+  "el-khannouss": {
+   "espnId": "336595",
+   "espnName": "Bilal El Khannouss",
+   "espnClub": "VfB Stuttgart",
+   "how": "exact"
+  },
+  "mendes": {
+   "espnId": "290591",
+   "espnName": "Nuno Mendes",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "diomande": {
+   "espnId": "402479",
+   "espnName": "Yan Diomande",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "garcia": {
+   "espnId": "297362",
+   "espnName": "Joan García",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "vitinha": {
+   "espnId": "288897",
+   "espnName": "Vitinha",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "brown": {
+   "espnId": "120829",
+   "espnName": "Nathaniel Brown",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "saliba": {
+   "espnId": "277385",
+   "espnName": "William Saliba",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "alajbegovic": {
+   "espnId": "391034",
+   "espnName": "Kerim Alajbegovic",
+   "espnClub": "Juventus",
+   "how": "exact"
+  },
+  "cherki": {
+   "espnId": "298008",
+   "espnName": "Rayan Cherki",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "paz": {
+   "espnId": "337970",
+   "espnName": "Nico Paz",
+   "espnClub": "Como",
+   "how": "exact"
+  },
+  "gordon": {
+   "espnId": "268782",
+   "espnName": "Anthony Gordon",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "nmecha": {
+   "espnId": "281122",
+   "espnName": "Felix Nmecha",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "calafiori": {
+   "espnId": "298329",
+   "espnName": "Riccardo Calafiori",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "silva": {
+   "espnId": "346588",
+   "espnName": "António Silva",
+   "espnClub": "Bournemouth",
+   "how": "exact"
+  },
+  "gvardiol": {
+   "espnId": "299910",
+   "espnName": "Josko Gvardiol",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "anderson": {
+   "espnId": "238472",
+   "espnName": "Elliot Anderson",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "junior-kroupi": {
+   "espnId": "361809",
+   "espnName": "Junior Kroupi",
+   "espnClub": "Bournemouth",
+   "how": "last"
+  },
+  "junior": {
+   "espnId": "252107",
+   "espnName": "Vinícius Júnior",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "verbruggen": {
+   "espnId": "291609",
+   "espnName": "Bart Verbruggen",
+   "espnClub": "Brighton & Hove Albion",
+   "how": "exact"
+  },
+  "zaire-emery": {
+   "espnId": "345581",
+   "espnName": "Warren Zaïre-Emery",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "bouaddi": {
+   "espnId": "373927",
+   "espnName": "Ayyoub Bouaddi",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "schlotterbeck": {
+   "espnId": "286828",
+   "espnName": "Nico Schlotterbeck",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "rayan": {
+   "espnId": "357719",
+   "espnName": "Rayan",
+   "espnClub": "Bournemouth",
+   "how": "exact"
+  },
+  "isak": {
+   "espnId": "235662",
+   "espnName": "Alexander Isak",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "jackson": {
+   "espnId": "308524",
+   "espnName": "Nicolas Jackson",
+   "espnClub": "Aston Villa",
+   "how": "exact"
+  },
+  "raya": {
+   "espnId": "196176",
+   "espnName": "David Raya",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "bisseck": {
+   "espnId": "266660",
+   "espnName": "Yann Bisseck",
+   "espnClub": "Inter",
+   "how": "exact"
+  },
+  "manzambi": {
+   "espnId": "386992",
+   "espnName": "Johan Manzambi",
+   "espnClub": "Aston Villa",
+   "how": "exact"
+  },
+  "hakimi": {
+   "espnId": "240233",
+   "espnName": "Achraf Hakimi",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "upamecano": {
+   "espnId": "222793",
+   "espnName": "Dayot Upamecano",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "pavlovic": {
+   "espnId": "359370",
+   "espnName": "Aleksandar Pavlovic",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "saka": {
+   "espnId": "280555",
+   "espnName": "Bukayo Saka",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "diouf": {
+   "espnId": "319167",
+   "espnName": "Andy Diouf",
+   "espnClub": "Inter",
+   "how": "exact"
+  },
+  "rogers": {
+   "espnId": "265653",
+   "espnName": "Morgan Rogers",
+   "espnClub": "Chelsea",
+   "how": "exact"
+  },
+  "suzuki": {
+   "espnId": "265958",
+   "espnName": "Zion Suzuki",
+   "espnClub": "Aston Villa",
+   "how": "exact"
+  },
+  "read": {
+   "espnId": "337084",
+   "espnName": "Givairo Read",
+   "espnClub": "Feyenoord",
+   "how": "exact"
+  },
+  "stiller": {
+   "espnId": "290232",
+   "espnName": "Angelo Stiller",
+   "espnClub": "VfB Stuttgart",
+   "how": "exact"
+  },
+  "pedro": {
+   "espnId": "284960",
+   "espnName": "João Pedro",
+   "espnClub": "Chelsea",
+   "how": "exact"
+  },
+  "szoboszlai": {
+   "espnId": "257206",
+   "espnName": "Dominik Szoboszlai",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "seys": {
+   "espnId": "363068",
+   "espnName": "Joaquin Seys",
+   "espnClub": "Club Brugge",
+   "how": "exact"
+  },
+  "doue": {
+   "espnId": "336388",
+   "espnName": "Désiré Doué",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "sucic": {
+   "espnId": "341494",
+   "espnName": "Petar Sucic",
+   "espnClub": "Inter",
+   "how": "exact"
+  },
+  "quansah": {
+   "espnId": "298524",
+   "espnName": "Jarell Quansah",
+   "espnClub": "Bayer Leverkusen",
+   "how": "exact"
+  },
+  "simeone": {
+   "espnId": "323838",
+   "espnName": "Giuliano Simeone",
+   "espnClub": "Atletico Madrid",
+   "how": "exact"
+  },
+  "gloukh": {
+   "espnId": "325609",
+   "espnName": "Oscar Gloukh",
+   "espnClub": "AFC Ajax",
+   "how": "exact"
+  },
+  "bischof": {
+   "espnId": "324660",
+   "espnName": "Tom Bischof",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "schade": {
+   "espnId": "310958",
+   "espnName": "Kevin Schade",
+   "espnClub": "Brentford",
+   "how": "exact"
+  },
+  "kostoulas": {
+   "espnId": "387655",
+   "espnName": "Charalambos Kostoulas",
+   "espnClub": "Brighton & Hove Albion",
+   "how": "last"
+  },
+  "ngoy": {
+   "espnId": "318577",
+   "espnName": "Nathan Ngoy",
+   "espnClub": "LOSC Lille",
+   "how": "exact"
+  },
+  "donnarumma": {
+   "espnId": "217092",
+   "espnName": "Gianluigi Donnarumma",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "de-cuyper": {
+   "espnId": "301327",
+   "espnName": "Maxim De Cuyper",
+   "espnClub": "Brighton & Hove Albion",
+   "how": "exact"
+  },
+  "brobbey": {
+   "espnId": "282229",
+   "espnName": "Brian Brobbey",
+   "espnClub": "Sunderland",
+   "how": "exact"
+  },
+  "huijsen": {
+   "espnId": "356000",
+   "espnName": "Dean Huijsen",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "rodriguez": {
+   "espnId": "376147",
+   "espnName": "Javi Rodríguez",
+   "espnClub": "Celta Vigo",
+   "how": "exact"
+  },
+  "safonov": {
+   "espnId": "248699",
+   "espnName": "Matvei Safonov",
+   "espnClub": "Paris Saint-Germain",
+   "how": "last"
+  },
+  "fernandes": {
+   "espnId": "346820",
+   "espnName": "Mateus Fernandes",
+   "espnClub": "Tottenham Hotspur",
+   "how": "exact"
+  },
+  "lewis-skelly": {
+   "espnId": "352758",
+   "espnName": "Myles Lewis-Skelly",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "ngumoha": {
+   "espnId": "379588",
+   "espnName": "Rio Ngumoha",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "fabio-silva": {
+   "espnId": "291629",
+   "espnName": "Fábio Silva",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "hall": {
+   "espnId": "106139",
+   "espnName": "Lewis Hall",
+   "espnClub": "Newcastle United",
+   "how": "exact"
+  },
+  "madueke": {
+   "espnId": "293236",
+   "espnName": "Noni Madueke",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "gravenberch": {
+   "espnId": "274632",
+   "espnName": "Ryan Gravenberch",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "cucurella": {
+   "espnId": "259910",
+   "espnName": "Marc Cucurella",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "ramon": {
+   "espnId": "380318",
+   "espnName": "Jacobo Ramón",
+   "espnClub": "Como",
+   "how": "exact"
+  },
+  "lammens": {
+   "espnId": "301425",
+   "espnName": "Senne Lammens",
+   "espnClub": "Manchester United",
+   "how": "exact"
+  },
+  "barcola": {
+   "espnId": "328238",
+   "espnName": "Bradley Barcola",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "forbs": {
+   "espnId": "78836",
+   "espnName": "Carlos Forbs",
+   "espnClub": "Club Brugge",
+   "how": "exact"
+  },
+  "fernandez": {
+   "espnId": "285450",
+   "espnName": "Enzo Fernández",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "scalvini": {
+   "espnId": "309812",
+   "espnName": "Giorgio Scalvini",
+   "espnClub": "Atalanta",
+   "how": "exact"
+  },
+  "alvarez": {
+   "espnId": "277206",
+   "espnName": "Julián Álvarez",
+   "espnClub": "Atletico Madrid",
+   "how": "exact"
+  },
+  "andres": {
+   "espnId": "387489",
+   "espnName": "Chema Andrés",
+   "espnClub": "Brighton & Hove Albion",
+   "how": "exact"
+  },
+  "fresneda": {
+   "espnId": "333209",
+   "espnName": "Iván Fresneda",
+   "espnClub": "Sporting CP",
+   "how": "exact"
+  },
+  "mainoo": {
+   "espnId": "328466",
+   "espnName": "Kobbie Mainoo",
+   "espnClub": "Manchester United",
+   "how": "exact"
+  },
+  "gyokeres": {
+   "espnId": "258906",
+   "espnName": "Viktor Gyökeres",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "doku": {
+   "espnId": "283672",
+   "espnName": "Jérémy Doku",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "scott": {
+   "espnId": "314790",
+   "espnName": "Alex Scott",
+   "espnClub": "Bournemouth",
+   "how": "exact"
+  },
+  "wharton": {
+   "espnId": "333419",
+   "espnName": "Adam Wharton",
+   "espnClub": "Crystal Palace",
+   "how": "exact"
+  },
+  "kobel": {
+   "espnId": "238544",
+   "espnName": "Gregor Kobel",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "bischoff": {
+   "espnId": "372851",
+   "espnName": "Clement Bischoff",
+   "espnClub": "NEC Nijmegen",
+   "how": "exact"
+  },
+  "kayode": {
+   "espnId": "356640",
+   "espnName": "Michael Kayode",
+   "espnClub": "Brentford",
+   "how": "exact"
+  },
+  "malen": {
+   "espnId": "259481",
+   "espnName": "Donyell Malen",
+   "espnClub": "AS Roma",
+   "how": "exact"
+  },
+  "nunes": {
+   "espnId": "303785",
+   "espnName": "Matheus Nunes",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "freeman": {
+   "espnId": "248276",
+   "espnName": "Alex Freeman",
+   "espnClub": "Villarreal",
+   "how": "last"
+  },
+  "davies": {
+   "espnId": "236721",
+   "espnName": "Alphonso Davies",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "martin": {
+   "espnId": "366885",
+   "espnName": "Jon Martín",
+   "espnClub": "Real Sociedad",
+   "how": "exact"
+  },
+  "haraldsson": {
+   "espnId": "318779",
+   "espnName": "Hákon Haraldsson",
+   "espnClub": "LOSC Lille",
+   "how": "last"
+  },
+  "foden": {
+   "espnId": "250787",
+   "espnName": "Phil Foden",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "evanilson": {
+   "espnId": "102368",
+   "espnName": "Evanilson",
+   "espnClub": "Bournemouth",
+   "how": "exact"
+  },
+  "zeneli": {
+   "espnId": "334024",
+   "espnName": "Besfort Zeneli",
+   "espnClub": "Royale Union Saint-Gilloise",
+   "how": "exact"
+  },
+  "petrovic": {
+   "espnId": "289824",
+   "espnName": "Djordje Petrovic",
+   "espnClub": "Bournemouth",
+   "how": "last"
+  },
+  "bastoni": {
+   "espnId": "249280",
+   "espnName": "Alessandro Bastoni",
+   "espnClub": "Inter",
+   "how": "exact"
+  },
+  "rodri": {
+   "espnId": "231828",
+   "espnName": "Rodri",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "ndiaye": {
+   "espnId": "268641",
+   "espnName": "Iliman Ndiaye",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "ayari": {
+   "espnId": "304242",
+   "espnName": "Yasin Ayari",
+   "espnClub": "Brighton & Hove Albion",
+   "how": "exact"
+  },
+  "havertz": {
+   "espnId": "231182",
+   "espnName": "Kai Havertz",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "baturina": {
+   "espnId": "311475",
+   "espnName": "Martin Baturina",
+   "espnClub": "Como",
+   "how": "exact"
+  },
+  "jacquet": {
+   "espnId": "355980",
+   "espnName": "Jérémy Jacquet",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "kerkez": {
+   "espnId": "323110",
+   "espnName": "Milos Kerkez",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "uzun": {
+   "espnId": "355369",
+   "espnName": "Can Uzun",
+   "espnClub": "Eintracht Frankfurt",
+   "how": "exact"
+  },
+  "semenyo": {
+   "espnId": "273292",
+   "espnName": "Antoine Semenyo",
+   "espnClub": "Manchester City",
+   "how": "exact"
+  },
+  "risser": {
+   "espnId": "344517",
+   "espnName": "Robin Risser",
+   "espnClub": "RC Lens",
+   "how": "exact"
+  },
+  "araujo": {
+   "espnId": "270821",
+   "espnName": "Ronald Araujo",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "lopez": {
+   "espnId": "354334",
+   "espnName": "Fermín López",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "trubin": {
+   "espnId": "286109",
+   "espnName": "Anatoliy Trubin",
+   "espnClub": "Benfica",
+   "how": "exact"
+  },
+  "mohya": {
+   "espnId": "408539",
+   "espnName": "Wael Mohya",
+   "espnClub": "Borussia M'gladbach",
+   "how": "exact"
+  },
+  "konate": {
+   "espnId": "251634",
+   "espnName": "Ibrahima Konaté",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "baena": {
+   "espnId": "297373",
+   "espnName": "Álex Baena",
+   "espnClub": "Atletico Madrid",
+   "how": "exact"
+  },
+  "roman": {
+   "espnId": "353736",
+   "espnName": "Miguel Román",
+   "espnClub": "Celta Vigo",
+   "how": "exact"
+  },
+  "el-mala": {
+   "espnId": "380795",
+   "espnName": "Said El Mala",
+   "espnClub": "FC Koln",
+   "how": "exact"
+  },
+  "hato": {
+   "espnId": "353951",
+   "espnName": "Jorrel Hato",
+   "espnClub": "Chelsea",
+   "how": "exact"
+  },
+  "gadou": {
+   "espnId": "371500",
+   "espnName": "Kouakou Gadou",
+   "espnClub": "Borussia Dortmund",
+   "how": "last"
+  },
+  "raphina": {
+   "espnId": "231050",
+   "espnName": "Raphinha",
+   "espnClub": "FC Barcelona",
+   "how": "fuzzy"
+  },
+  "luka-sucic": {
+   "espnId": "306263",
+   "espnName": "Luka Sucic",
+   "espnClub": "Real Sociedad",
+   "how": "exact"
+  },
+  "nyoni": {
+   "espnId": "356075",
+   "espnName": "Trey Nyoni",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "guimaraes": {
+   "espnId": "218522",
+   "espnName": "Bruno Guimarães",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "canvot": {
+   "espnId": "386252",
+   "espnName": "Jaydee Canvot",
+   "espnClub": "Crystal Palace",
+   "how": "exact"
+  },
+  "lee": {
+   "espnId": "297788",
+   "espnName": "Lee Han-Beom",
+   "espnClub": "Club Brugge",
+   "how": "tokens"
+  },
+  "meret": {
+   "espnId": "209746",
+   "espnName": "Alex Meret",
+   "espnClub": "SSC Napoli",
+   "how": "exact"
+  },
+  "beier": {
+   "espnId": "290639",
+   "espnName": "Maximilian Beier",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "ishiwatari": {
+   "espnId": "336494",
+   "espnName": "Nelson Ishiwatari",
+   "espnClub": "Sint-Truidense VV",
+   "how": "exact"
+  },
+  "paul-van-hecke": {
+   "espnId": "282583",
+   "espnName": "Jan Paul van Hecke",
+   "espnClub": "Tottenham Hotspur",
+   "how": "exact"
+  },
+  "torres": {
+   "espnId": "265869",
+   "espnName": "Ferran Torres",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "adeyemi": {
+   "espnId": "274913",
+   "espnName": "Karim Adeyemi",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "martinez": {
+   "espnId": "233937",
+   "espnName": "Lisandro Martínez",
+   "espnClub": "Manchester United",
+   "how": "exact"
+  },
+  "kamara": {
+   "espnId": "250936",
+   "espnName": "Boubacar Kamara",
+   "espnClub": "Aston Villa",
+   "how": "exact"
+  },
+  "tresoldi": {
+   "espnId": "335201",
+   "espnName": "Nicolo Tresoldi",
+   "espnClub": "Club Brugge",
+   "how": "exact"
+  },
+  "hojlund": {
+   "espnId": "309273",
+   "espnName": "Rasmus Højlund",
+   "espnClub": "SSC Napoli",
+   "how": "exact"
+  },
+  "tchouameni": {
+   "espnId": "265919",
+   "espnName": "Aurélien Tchouaméni",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "van-de-ven": {
+   "espnId": "296512",
+   "espnName": "Micky van de Ven",
+   "espnClub": "Tottenham Hotspur",
+   "how": "other-club"
+  },
+  "jobe-bellingham": {
+   "espnId": "324820",
+   "espnName": "Jobe Bellingham",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "schjelderup": {
+   "espnId": "313415",
+   "espnName": "Andreas Schjelderup",
+   "espnClub": "Benfica",
+   "how": "exact"
+  },
+  "athekame": {
+   "espnId": "370758",
+   "espnName": "Zachary Athekame",
+   "espnClub": "Olympique Lyonnais",
+   "how": "exact"
+  },
+  "woltemade": {
+   "espnId": "298349",
+   "espnName": "Nick Woltemade",
+   "espnClub": "Juventus",
+   "how": "exact"
+  },
+  "gomes": {
+   "espnId": "301524",
+   "espnName": "João Gomes",
+   "espnClub": "Aston Villa",
+   "how": "exact"
+  },
+  "inacio": {
+   "espnId": "304106",
+   "espnName": "Gonçalo Inácio",
+   "espnClub": "Sporting CP",
+   "how": "exact"
+  },
+  "sylla": {
+   "espnId": "389282",
+   "espnName": "Massiré Sylla",
+   "espnClub": "Royale Union Saint-Gilloise",
+   "how": "exact"
+  },
+  "brunner": {
+   "espnId": "365789",
+   "espnName": "Paris Brunner",
+   "espnClub": "AS Monaco",
+   "how": "exact"
+  },
+  "moleiro": {
+   "espnId": "307390",
+   "espnName": "Alberto Moleiro",
+   "espnClub": "Villarreal",
+   "how": "exact"
+  },
+  "vandevoordt": {
+   "espnId": "277377",
+   "espnName": "Maarten Vandevoordt",
+   "espnClub": "RB Leipzig",
+   "how": "exact"
+  },
+  "provstgaard": {
+   "espnId": "333311",
+   "espnName": "Oliver Provstgaard",
+   "espnClub": "Lazio",
+   "how": "exact"
+  },
+  "akliouche": {
+   "espnId": "329690",
+   "espnName": "Maghnes Akliouche",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "fofana": {
+   "espnId": "340645",
+   "espnName": "Malick Fofana",
+   "espnClub": "Sunderland",
+   "how": "exact"
+  },
+  "valverde": {
+   "espnId": "235818",
+   "espnName": "Federico Valverde",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "matar-sarr": {
+   "espnId": "297337",
+   "espnName": "Pape Matar Sarr",
+   "espnClub": "Juventus",
+   "how": "exact"
+  },
+  "tillman": {
+   "espnId": "301416",
+   "espnName": "Malik Tillman",
+   "espnClub": "Bayer Leverkusen",
+   "how": "exact"
+  },
+  "bernasconi": {
+   "espnId": "303988",
+   "espnName": "Lorenzo Bernasconi",
+   "espnClub": "Atalanta",
+   "how": "exact"
+  },
+  "antony": {
+   "espnId": "281558",
+   "espnName": "Antony",
+   "espnClub": "Real Betis",
+   "how": "exact"
+  },
+  "dest": {
+   "espnId": "266291",
+   "espnName": "Sergiño Dest",
+   "espnClub": "PSV Eindhoven",
+   "how": "exact"
+  },
+  "colwill": {
+   "espnId": "296410",
+   "espnName": "Levi Colwill",
+   "espnClub": "Chelsea",
+   "how": "exact"
+  },
+  "hutchinson": {
+   "espnId": "322771",
+   "espnName": "Omari Hutchinson",
+   "espnClub": "AC Milan",
+   "how": "exact"
+  },
+  "pisilli": {
+   "espnId": "360235",
+   "espnName": "Niccolò Pisilli",
+   "espnClub": "AS Roma",
+   "how": "exact"
+  },
+  "sano": {
+   "espnId": "341715",
+   "espnName": "Kodai Sano",
+   "espnClub": "PSV Eindhoven",
+   "how": "exact"
+  },
+  "targhalline": {
+   "espnId": "313354",
+   "espnName": "Oussama Targhaline",
+   "espnClub": "Feyenoord",
+   "how": "fuzzy"
+  },
+  "noll": {
+   "espnId": "319415",
+   "espnName": "Nahuel Nicolas Noll",
+   "espnClub": "SC Paderborn 07",
+   "how": "tokens"
+  },
+  "smith": {
+   "espnId": "330077",
+   "espnName": "Guilherme Smith",
+   "espnClub": "Royale Union Saint-Gilloise",
+   "how": "exact"
+  },
+  "duran": {
+   "espnId": "285629",
+   "espnName": "Jhon Durán",
+   "espnClub": "Benfica",
+   "how": "exact"
+  },
+  "perrone": {
+   "espnId": "309241",
+   "espnName": "Máximo Perrone",
+   "espnClub": "Como",
+   "how": "exact"
+  },
+  "scally": {
+   "espnId": "272135",
+   "espnName": "Joe Scally",
+   "espnClub": "Borussia M'gladbach",
+   "how": "exact"
+  },
+  "vanderson": {
+   "espnId": "310640",
+   "espnName": "Vanderson",
+   "espnClub": "AS Monaco",
+   "how": "exact"
+  },
+  "cunha": {
+   "espnId": "259902",
+   "espnName": "Matheus Cunha",
+   "espnClub": "Manchester United",
+   "how": "exact"
+  },
+  "ribeiro": {
+   "espnId": "340900",
+   "espnName": "Alexsandro",
+   "espnClub": "LOSC Lille",
+   "how": "override"
+  },
+  "dalot": {
+   "espnId": "238902",
+   "espnName": "Diogo Dalot",
+   "espnClub": "Manchester United",
+   "how": "exact"
+  },
+  "espart": {
+   "espnId": "403582",
+   "espnName": "Xavi Espart",
+   "espnClub": "FC Barcelona",
+   "how": "exact"
+  },
+  "king": {
+   "espnId": "409541",
+   "espnName": "Josh King",
+   "espnClub": "Fulham",
+   "how": "exact"
+  },
+  "de-katelaere": {
+   "espnId": "296319",
+   "espnName": "Charles De Ketelaere",
+   "espnClub": "Atalanta",
+   "how": "fuzzy"
+  },
+  "barrios": {
+   "espnId": "336634",
+   "espnName": "Pablo Barrios",
+   "espnClub": "Atletico Madrid",
+   "how": "exact"
+  },
+  "svensson": {
+   "espnId": "310709",
+   "espnName": "Daniel Svensson",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "greif": {
+   "espnId": "221278",
+   "espnName": "Dominik Greif",
+   "espnClub": "Olympique Lyonnais",
+   "how": "exact"
+  },
+  "ezzalzouli": {
+   "espnId": "300912",
+   "espnName": "Abde Ezzalzouli",
+   "espnClub": "Real Betis",
+   "how": "last"
+  },
+  "weidmann": {
+   "espnId": "345579",
+   "espnName": "Daouda Weidmann",
+   "espnClub": "FC Twente",
+   "how": "exact"
+  },
+  "guler": {
+   "espnId": "310452",
+   "espnName": "Arda Güler",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "costa": {
+   "espnId": "238903",
+   "espnName": "Diogo Costa",
+   "espnClub": "FC Porto",
+   "how": "exact"
+  },
+  "karl": {
+   "espnId": "402841",
+   "espnName": "Lennart Karl",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "acheampong": {
+   "espnId": "368317",
+   "espnName": "Josh Acheampong",
+   "espnClub": "Chelsea",
+   "how": "exact"
+  },
+  "khalaili": {
+   "espnId": "332648",
+   "espnName": "Anan Khalaili",
+   "espnClub": "Crystal Palace",
+   "how": "exact"
+  },
+  "diaz": {
+   "espnId": "257390",
+   "espnName": "Luis Díaz",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "wirtz": {
+   "espnId": "303748",
+   "espnName": "Florian Wirtz",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "behrens": {
+   "espnId": "399214",
+   "espnName": "Hennes Behrens",
+   "espnClub": "FC Augsburg",
+   "how": "exact"
+  },
+  "cisse": {
+   "espnId": "359754",
+   "espnName": "Alphadjo Cissè",
+   "espnClub": "AC Milan",
+   "how": "exact"
+  },
+  "banzuzi": {
+   "espnId": "330233",
+   "espnName": "Ezechiel Banzuzi",
+   "espnClub": "RB Leipzig",
+   "how": "exact"
+  },
+  "nagida": {
+   "espnId": "372260",
+   "espnName": "Mahamadou Nagida",
+   "espnClub": "Stade Rennais",
+   "how": "exact"
+  },
+  "courtois": {
+   "espnId": "134283",
+   "espnName": "Thibaut Courtois",
+   "espnClub": "Real Madrid",
+   "how": "exact"
+  },
+  "pickford": {
+   "espnId": "159443",
+   "espnName": "Jordan Pickford",
+   "espnClub": "Everton",
+   "how": "exact"
+  },
+  "alisson": {
+   "espnId": "196876",
+   "espnName": "Alisson Becker",
+   "espnClub": "Liverpool",
+   "how": "tokens"
+  },
+  "maignan": {
+   "espnId": "189026",
+   "espnName": "Mike Maignan",
+   "espnClub": "AC Milan",
+   "how": "exact"
+  },
+  "trafford": {
+   "espnId": "307118",
+   "espnName": "James Trafford",
+   "espnClub": "Leeds United",
+   "how": "exact"
+  },
+  "stankovic": {
+   "espnId": "289560",
+   "espnName": "Filip Stankovic",
+   "espnClub": "Venezia",
+   "how": "exact"
+  },
+  "muric": {
+   "espnId": "259838",
+   "espnName": "Arijanet Muric",
+   "espnClub": "Sassuolo",
+   "how": "exact"
+  },
+  "jorgensen": {
+   "espnId": "304256",
+   "espnName": "Filip Jørgensen",
+   "espnClub": "RC Strasbourg",
+   "how": "exact"
+  },
+  "emiliano-martinez": {
+   "espnId": "158626",
+   "espnName": "Emiliano Martínez",
+   "espnClub": "Chelsea",
+   "how": "exact"
+  },
+  "hornicek": {
+   "espnId": "319267",
+   "espnName": "Lukás Hornícek",
+   "espnClub": "Newcastle United",
+   "how": "exact"
+  },
+  "kelleher": {
+   "espnId": "275599",
+   "espnName": "Caoimhín Kelleher",
+   "espnClub": "Brentford",
+   "how": "exact"
+  },
+  "kinsky": {
+   "espnId": "324393",
+   "espnName": "Antonín Kinsky",
+   "espnClub": "Tottenham Hotspur",
+   "how": "exact"
+  },
+  "marquinhos": {
+   "espnId": "159047",
+   "espnName": "Marquinhos",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "tavares": {
+   "espnId": "288901",
+   "espnName": "Nuno Tavares",
+   "espnClub": "Lazio",
+   "how": "exact"
+  },
+  "aguerd": {
+   "espnId": "245243",
+   "espnName": "Nayef Aguerd",
+   "espnClub": "Olympique de Marseille",
+   "how": "exact"
+  },
+  "cresswell": {
+   "espnId": "307713",
+   "espnName": "Charlie Cresswell",
+   "espnClub": "Stade Rennais",
+   "how": "exact"
+  },
+  "mittelstadt": {
+   "espnId": "216225",
+   "espnName": "Maximilian Mittelstädt",
+   "espnClub": "VfB Stuttgart",
+   "how": "exact"
+  },
+  "tah": {
+   "espnId": "188052",
+   "espnName": "Jonathan Tah",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "querfeld": {
+   "espnId": "330455",
+   "espnName": "Leopold Querfeld",
+   "espnClub": "1. FC Union Berlin",
+   "how": "exact"
+  },
+  "anton": {
+   "espnId": "220714",
+   "espnName": "Waldemar Anton",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "kabak": {
+   "espnId": "266565",
+   "espnName": "Ozan Kabak",
+   "espnClub": "TSG Hoffenheim",
+   "how": "exact"
+  },
+  "grimaldo": {
+   "espnId": "166396",
+   "espnName": "Alejandro Grimaldo",
+   "espnClub": "Atletico Madrid",
+   "how": "exact"
+  },
+  "mukiele": {
+   "espnId": "214188",
+   "espnName": "Nordi Mukiele",
+   "espnClub": "Sunderland",
+   "how": "exact"
+  },
+  "hill": {
+   "espnId": "279155",
+   "espnName": "James Hill",
+   "espnClub": "Bournemouth",
+   "how": "exact"
+  },
+  "williams": {
+   "espnId": "291638",
+   "espnName": "Neco Williams",
+   "espnClub": "Nottingham Forest",
+   "how": "exact"
+  },
+  "van-dijk": {
+   "espnId": "157892",
+   "espnName": "Virgil van Dijk",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "konsa": {
+   "espnId": "231859",
+   "espnName": "Ezri Konsa",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "dedic": {
+   "espnId": "308979",
+   "espnName": "Amar Dedic",
+   "espnClub": "Newcastle United",
+   "how": "exact"
+  },
+  "augusto": {
+   "espnId": "271769",
+   "espnName": "Carlos Augusto",
+   "espnClub": "Inter",
+   "how": "exact"
+  },
+  "tarkowski": {
+   "espnId": "155226",
+   "espnName": "James Tarkowski",
+   "espnClub": "Everton",
+   "how": "exact"
+  },
+  "gabriel": {
+   "espnId": "379865",
+   "espnName": "Tiago Gabriel",
+   "espnClub": "Lecce",
+   "how": "exact"
+  },
+  "gray": {
+   "espnId": "328050",
+   "espnName": "Archie Gray",
+   "espnClub": "Tottenham Hotspur",
+   "how": "exact"
+  },
+  "baum": {
+   "espnId": "372788",
+   "espnName": "Elias Baum",
+   "espnClub": "Eintracht Frankfurt",
+   "how": "exact"
+  },
+  "ruiz": {
+   "espnId": "214596",
+   "espnName": "Fabián Ruiz",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "bruno-fernandes": {
+   "espnId": "124091",
+   "espnName": "Bruno Fernandes",
+   "espnClub": "Manchester United",
+   "how": "exact"
+  },
+  "sangare": {
+   "espnId": "228547",
+   "espnName": "Mamadou Sangare",
+   "espnClub": "Brentford",
+   "how": "exact"
+  },
+  "le-fee": {
+   "espnId": "288340",
+   "espnName": "Enzo Le Fée",
+   "espnClub": "Sunderland",
+   "how": "exact"
+  },
+  "kamada": {
+   "espnId": "219362",
+   "espnName": "Daichi Kamada",
+   "espnClub": "Crystal Palace",
+   "how": "exact"
+  },
+  "mcginn": {
+   "espnId": "162843",
+   "espnName": "John McGinn",
+   "espnClub": "Aston Villa",
+   "how": "exact"
+  },
+  "roca": {
+   "espnId": "242008",
+   "espnName": "Marc Roca",
+   "espnClub": "Real Betis",
+   "how": "exact"
+  },
+  "fornals": {
+   "espnId": "227714",
+   "espnName": "Pablo Fornals",
+   "espnClub": "Real Betis",
+   "how": "exact"
+  },
+  "rabiot": {
+   "espnId": "176203",
+   "espnName": "Adrien Rabiot",
+   "espnClub": "AC Milan",
+   "how": "exact"
+  },
+  "mctominay": {
+   "espnId": "255850",
+   "espnName": "Scott McTominay",
+   "espnClub": "SSC Napoli",
+   "how": "exact"
+  },
+  "mckennie": {
+   "espnId": "256715",
+   "espnName": "Weston McKennie",
+   "espnClub": "Juventus",
+   "how": "exact"
+  },
+  "miller": {
+   "espnId": "347009",
+   "espnName": "Lennon Miller",
+   "espnClub": "Udinese",
+   "how": "exact"
+  },
+  "da-cunha": {
+   "espnId": "291285",
+   "espnName": "Lucas Da Cunha",
+   "espnClub": "Como",
+   "how": "exact"
+  },
+  "szymanski": {
+   "espnId": "243844",
+   "espnName": "Sebastian Szymanski",
+   "espnClub": "Stade Rennais",
+   "how": "exact"
+  },
+  "potts": {
+   "espnId": "310325",
+   "espnName": "Freddie Potts",
+   "espnClub": "Club Brugge",
+   "how": "exact"
+  },
+  "morton": {
+   "espnId": "298522",
+   "espnName": "Tyler Morton",
+   "espnClub": "Olympique Lyonnais",
+   "how": "exact"
+  },
+  "dewsbury-hall": {
+   "espnId": "252389",
+   "espnName": "Kiernan Dewsbury-Hall",
+   "espnClub": "Everton",
+   "how": "exact"
+  },
+  "gibbs-white": {
+   "espnId": "243396",
+   "espnName": "Morgan Gibbs-White",
+   "espnClub": "Nottingham Forest",
+   "how": "exact"
+  },
+  "gonzalez": {
+   "espnId": "323986",
+   "espnName": "Nico González",
+   "espnClub": "Newcastle United",
+   "how": "exact"
+  },
+  "garner": {
+   "espnId": "276220",
+   "espnName": "James Garner",
+   "espnClub": "Everton",
+   "how": "exact"
+  },
+  "ampadu": {
+   "espnId": "241317",
+   "espnName": "Ethan Ampadu",
+   "espnClub": "Leeds United",
+   "how": "exact"
+  },
+  "taylor": {
+   "espnId": "282228",
+   "espnName": "Kenneth Taylor",
+   "espnClub": "Lazio",
+   "how": "exact"
+  },
+  "tonali": {
+   "espnId": "261047",
+   "espnName": "Sandro Tonali",
+   "espnClub": "Tottenham Hotspur",
+   "how": "exact"
+  },
+  "kane": {
+   "espnId": "142200",
+   "espnName": "Harry Kane",
+   "espnClub": "Bayern Munich",
+   "how": "exact"
+  },
+  "schick": {
+   "espnId": "212330",
+   "espnName": "Patrik Schick",
+   "espnClub": "Bayer Leverkusen",
+   "how": "last"
+  },
+  "moussa": {
+   "espnId": "341711",
+   "espnName": "Anis Hadj Moussa",
+   "espnClub": "Feyenoord",
+   "how": "exact"
+  },
+  "enciso": {
+   "espnId": "20975",
+   "espnName": "Julio Enciso",
+   "espnClub": "Ipswich Town",
+   "how": "exact"
+  },
+  "barry": {
+   "espnId": "301166",
+   "espnName": "Thierno Barry",
+   "espnClub": "Everton",
+   "how": "exact"
+  },
+  "mbuemo": {
+   "espnId": "271170",
+   "espnName": "Bryan Mbeumo",
+   "espnClub": "Manchester United",
+   "how": "fuzzy"
+  },
+  "marmoush": {
+   "espnId": "303745",
+   "espnName": "Omar Marmoush",
+   "espnClub": "Tottenham Hotspur",
+   "how": "exact"
+  },
+  "calvert-lewin": {
+   "espnId": "197717",
+   "espnName": "Dominic Calvert-Lewin",
+   "espnClub": "Leeds United",
+   "how": "exact"
+  },
+  "thiago": {
+   "espnId": "301894",
+   "espnName": "Igor Thiago",
+   "espnClub": "Brentford",
+   "how": "exact"
+  },
+  "tavernier": {
+   "espnId": "243364",
+   "espnName": "Marcus Tavernier",
+   "espnClub": "Bournemouth",
+   "how": "exact"
+  },
+  "neto": {
+   "espnId": "256115",
+   "espnName": "Pedro Neto",
+   "espnClub": "Chelsea",
+   "how": "exact"
+  },
+  "munoz": {
+   "espnId": "397545",
+   "espnName": "Víctor Muñoz",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "gakpo": {
+   "espnId": "249524",
+   "espnName": "Cody Gakpo",
+   "espnClub": "Liverpool",
+   "how": "exact"
+  },
+  "tzolis": {
+   "espnId": "303793",
+   "espnName": "Christos Tzolis",
+   "espnClub": "Arsenal",
+   "how": "exact"
+  },
+  "george": {
+   "espnId": "368864",
+   "espnName": "Tyrique George",
+   "espnClub": "Everton",
+   "how": "exact"
+  },
+  "gruda": {
+   "espnId": "357683",
+   "espnName": "Brajan Gruda",
+   "espnClub": "RB Leipzig",
+   "how": "exact"
+  },
+  "nkunku": {
+   "espnId": "222176",
+   "espnName": "Christopher Nkunku",
+   "espnClub": "RB Leipzig",
+   "how": "exact"
+  },
+  "undav": {
+   "espnId": "273300",
+   "espnName": "Deniz Undav",
+   "espnClub": "VfB Stuttgart",
+   "how": "exact"
+  },
+  "moore": {
+   "espnId": "365332",
+   "espnName": "Mikey Moore",
+   "espnClub": "FC Koln",
+   "how": "exact"
+  },
+  "doan": {
+   "espnId": "219627",
+   "espnName": "Ritsu Doan",
+   "espnClub": "Eintracht Frankfurt",
+   "how": "exact"
+  },
+  "guirassy": {
+   "espnId": "186381",
+   "espnName": "Serhou Guirassy",
+   "espnClub": "Borussia Dortmund",
+   "how": "exact"
+  },
+  "thuram": {
+   "espnId": "217331",
+   "espnName": "Marcus Thuram",
+   "espnClub": "Inter",
+   "how": "exact"
+  },
+  "dybala": {
+   "espnId": "164839",
+   "espnName": "Paulo Dybala",
+   "espnClub": "AS Roma",
+   "how": "exact"
+  },
+  "pulisic": {
+   "espnId": "225607",
+   "espnName": "Christian Pulisic",
+   "espnClub": "AC Milan",
+   "how": "exact"
+  },
+  "van-bommel": {
+   "espnId": "340252",
+   "espnName": "Ruben Van Bommel",
+   "espnClub": "PSV Eindhoven",
+   "how": "exact"
+  },
+  "douvikas": {
+   "espnId": "262071",
+   "espnName": "Tasos Douvikas",
+   "espnClub": "Como",
+   "how": "last"
+  },
+  "suarez": {
+   "espnId": "272722",
+   "espnName": "Luis Suárez",
+   "espnClub": "Sporting CP",
+   "how": "last"
+  },
+  "nakamura": {
+   "espnId": "265953",
+   "espnName": "Keito Nakamura",
+   "espnClub": "Olympique Lyonnais",
+   "how": "exact"
+  },
+  "kolo-muani": {
+   "espnId": "252971",
+   "espnName": "Randal Kolo Muani",
+   "espnClub": "Juventus",
+   "how": "exact"
+  },
+  "gouiri": {
+   "espnId": "259743",
+   "espnName": "Amine Gouiri",
+   "espnClub": "Olympique de Marseille",
+   "how": "exact"
+  },
+  "alvaro-rodriguez": {
+   "espnId": "353151",
+   "espnName": "Álvaro Rodríguez",
+   "espnClub": "Bournemouth",
+   "how": "exact"
+  },
+  "ramos": {
+   "espnId": "288896",
+   "espnName": "Gonçalo Ramos",
+   "espnClub": "AC Milan",
+   "how": "exact"
+  },
+  "kvaratskhelia": {
+   "espnId": "274745",
+   "espnName": "Khvicha Kvaratskhelia",
+   "espnClub": "Paris Saint-Germain",
+   "how": "exact"
+  },
+  "greenwood": {
+   "espnId": "276221",
+   "espnName": "?",
+   "espnClub": "?",
+   "how": "override"
+  }
+ }
+}
