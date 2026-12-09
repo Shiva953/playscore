@@ -76,3 +76,6 @@ skills-lock.json
 # backend state copied in for a one-time Railway seed
 deploy/seed/*
 !deploy/seed/.keep
+
+#launch video
+/launch-video/
