@@ -375,7 +375,7 @@ async function settle(r: RoundRuntime): Promise<void> {
     windowLabel: result.windowLabel,
     settledAt: result.settledAt,
     pool: String(Math.round(result.pool * 1e6)),
-    bps: result.bps,
+    bps: Math.round(result.bps),
     resultSeq,
     boards: { boards: result.boards, payouts: result.payouts, perPlayer: result.perPlayer, effectiveRate: result.effectiveRate },
   });
@@ -680,7 +680,7 @@ Bun.serve({
     try {
       switch (url.pathname) {
         case "/v1/health":
-          return json({ ok: true, round: S.round?.round ?? null, phase: S.round?.phase ?? null, listed: Object.keys(S.listedAt).length, openFaucet: OPEN_FAUCET, neon: { ...neonStatus, outbox: S.outbox.length } });
+          return json({ ok: true, round: S.round?.round ?? null, phase: S.round?.phase ?? null, listed: Object.keys(S.listedAt).length, openFaucet: OPEN_FAUCET, neon: { ...neonStatus, outbox: S.outbox.length, dead: S.outboxDead.length } });
         case "/v1/players":
           return json({ ids: S.ids, players: playersView() });
         case "/v1/round":

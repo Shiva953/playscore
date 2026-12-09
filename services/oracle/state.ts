@@ -65,13 +65,17 @@ export interface OracleState {
   faucet: Record<string, { total: number; times: number[] }>;
   /** Users and settled rounds not yet written to Neon (see db.ts). */
   outbox: OutboxRow[];
+  /** Failed attempts at the head row of the outbox. */
+  outboxTries: number;
+  /** Rows Neon refused for their content, with the error: never retried automatically. */
+  outboxDead: { row: OutboxRow; error: string; at: number }[];
 }
 
 /** The pre-Neon sign-in record (`profiles`), moved into the outbox once on load. */
 type LegacyProfile = { country: string; acceptedTerms: boolean; address: string; at: number };
 
 export function emptyState(): OracleState {
-  return { version: 1, ids: {}, nextId: 1001, schedule: {}, listedAt: {}, round: null, results: [], form: {}, payHistory: [], prevBps: null, faucet: {}, outbox: [] };
+  return { version: 1, ids: {}, nextId: 1001, schedule: {}, listedAt: {}, round: null, results: [], form: {}, payHistory: [], prevBps: null, faucet: {}, outbox: [], outboxTries: 0, outboxDead: [] };
 }
 
 function load(path: string): OracleState {

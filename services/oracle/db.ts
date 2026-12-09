@@ -77,9 +77,16 @@ insert into rounds (round, kind, window_label, settled_at, pool, bps, result_seq
 values ($1, $2, $3, $4, $5, $6, $7, $8)
 on conflict (round) do nothing`;
 
+/** The SQL parameters for a row, coerced to the column types in schema.sql (integers stay integers). */
+export function rowParams(row: OutboxRow): unknown[] {
+  if (row.kind === "user") return [row.did, row.pubkey, row.status, row.country, row.termsVersion, ts(row.termsAt), ts(row.loginAt)];
+  // `bps` comes from float maths (100 × 1.1 = 110.00000000000001) and the column is integer.
+  return [Math.trunc(row.round), row.roundKind, row.windowLabel, ts(row.settledAt), String(Math.round(Number(row.pool))), Math.round(row.bps), row.resultSeq == null ? null : Math.trunc(row.resultSeq), JSON.stringify(row.boards)];
+}
+
 async function write(row: OutboxRow): Promise<void> {
+  const args = rowParams(row);
   if (row.kind === "user") {
-    const args = [row.did, row.pubkey, row.status, row.country, row.termsVersion, ts(row.termsAt), ts(row.loginAt)];
     try {
       await sql(UPSERT_USER, args);
     } catch (e: any) {
@@ -89,9 +96,13 @@ async function write(row: OutboxRow): Promise<void> {
       await sql(UPSERT_USER, [row.did, null, ...args.slice(2)]);
     }
   } else {
-    await sql(INSERT_ROUND, [row.round, row.roundKind, row.windowLabel, ts(row.settledAt), row.pool, row.bps, row.resultSeq, JSON.stringify(row.boards)]);
+    await sql(INSERT_ROUND, args);
   }
 }
+
+/** Postgres error classes that mean "this row can never be written" (bad data), not "try later". */
+const POISON = /^(22|23|42)/;
+const MAX_TRIES = 3;
 
 let flushing = false;
 let lastFlush = 0;
@@ -105,8 +116,20 @@ export async function flush(store: Store): Promise<void> {
   try {
     await migrate();
     while (store.state.outbox.length) {
-      await write(store.state.outbox[0]!);
+      const row = store.state.outbox[0]!;
+      try {
+        await write(row);
+      } catch (e: any) {
+        // A row the database refuses for its content would block every row behind it forever:
+        // after a few tries it moves to the dead-letter list (kept in state.json, shown in /v1/health).
+        if (!POISON.test(String(e.code ?? ""))) throw e;
+        const tries = (store.state.outboxTries = (store.state.outboxTries ?? 0) + 1);
+        if (tries < MAX_TRIES) throw e;
+        store.state.outboxDead.push({ row, error: e.message ?? String(e), at: Date.now() });
+        warn(`row moved to the dead-letter list after ${tries} tries: ${e.message}`);
+      }
       store.state.outbox.shift();
+      store.state.outboxTries = 0;
       store.touch();
       neonStatus.written++;
     }
