@@ -74,6 +74,14 @@ impl Sequencer {
         Ok((out, Record { seq: self.seq, ts, cmd, sig, hash: self.head }))
     }
 
+    /// Take the kickoff snapshot if one is due at `ts` (see `Engine::snapshot_due`). Call before
+    /// submitting any command at `ts`; the snapshot is logged as its own record, so replay needs
+    /// nothing special. Returns the record to persist, if one was taken.
+    pub fn due_snapshot(&mut self, ts: i64) -> Option<Record> {
+        let round = self.engine.snapshot_due(ts.max(self.last_ts))?;
+        self.submit(ts.max(self.last_ts), Cmd::Snapshot { round }, None).ok().map(|(_, rec)| rec)
+    }
+
     /// Rebuild state from a log, checking sequence numbers, timestamps, signatures and the hash chain.
     pub fn replay<'a>(records: impl IntoIterator<Item = &'a Record>) -> Result<Sequencer, String> {
         let mut s = Sequencer::new();

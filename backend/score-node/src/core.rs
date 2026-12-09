@@ -128,6 +128,10 @@ fn run(mut seq: Sequencer, wal: &mut SegWal, rx: mpsc::Receiver<Req>, out: broad
                 Req::Read(f) => reads.push(f),
                 Req::Submit { cmd, sig, reply } => {
                     let ts = now().max(seq.last_ts);
+                    // Kickoff: snapshot every holder before anything at or after the lock is applied.
+                    if let Some(rec) = seq.due_snapshot(ts) {
+                        recs.push(rec);
+                    }
                     match seq.submit(ts, cmd, sig) {
                         Ok((outcome, rec)) => {
                             acks.push((reply, (rec.seq, outcome)));

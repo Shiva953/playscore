@@ -228,6 +228,15 @@ impl Engine {
         self.calendar.get(&round).copied()
     }
 
+    /// The round whose kickoff snapshot is due at `ts`: the next one to snapshot, once its published
+    /// lock time has been reached. The sequencer takes it before applying anything at or after the
+    /// lock, so the snapshot is exactly the balances at the lock (no command can slip in between).
+    pub fn snapshot_due(&self, ts: i64) -> Option<u32> {
+        let round = self.last_snapshot.checked_add(1)?;
+        let lock = *self.calendar.get(&round)?;
+        (ts >= lock).then_some(round)
+    }
+
     /// A throwaway copy of one market for quotes: the market, its pool, book and resting orders,
     /// its liquidity positions, and the accounts and holdings of `user` and every maker on the
     /// book. `apply` on the copy runs the real code path, so a quote is exactly what the command
