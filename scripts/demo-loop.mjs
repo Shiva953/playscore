@@ -237,7 +237,7 @@ async function main() {
   await page.keyboard.press("ArrowUp");
   await page.waitForURL(/\/trade\/kane$/);
   log("terminal ↑/↓ switching");
-  await page.getByRole("radio", { name: "Limit" }).click();
+  await page.getByRole("button", { name: "Limit", exact: true }).click();
   // Half the pool price, so the order rests instead of filling at once.
   const px = await page.locator("#lim-px-kane").inputValue();
   await page.locator("#lim-px-kane").fill((Number(px) * 0.5).toFixed(5));

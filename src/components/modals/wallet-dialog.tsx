@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, KeyRound, ShieldAlert } from "lucide-react";
 import QRCode from "qrcode";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -55,7 +55,7 @@ function Body({ address, welcome, onDone }: { address: string; welcome: boolean;
       <div className="flex flex-col items-center gap-4">
         <Qr key={address} value={address} />
         <AddressRow address={address} />
-        <p className="text-center text-xs text-faint">Devnet: send only test tokens to this address.</p>
+        <p className="text-center text-[0.78125rem] text-faint">Devnet: send only test tokens to this address.</p>
       </div>
 
       {kind === "embedded" ? <Backup address={address} exportKey={auth.exportKey} /> : <KeyNote kind={kind} />}
@@ -110,9 +110,9 @@ export function AddressRow({ address }: { address: string }) {
     }
   };
   return (
-    <div className="flex w-full items-center gap-2 rounded-2xl bg-raised/50 p-2 pl-3">
+    <div className="flex w-full items-center gap-2 rounded-2xl border border-edge p-2 pl-3">
       {/* Two even halves, each kept whole: two lines of 22 at every width, never a 3-character orphan. */}
-      <code className="mono-id min-w-0 flex-1 text-[0.8125rem] leading-snug break-all text-ink select-all">
+      <code className="mono-id min-w-0 flex-1 text-[0.84375rem] leading-snug break-all text-ink select-all">
         <span className="inline-block">{address.slice(0, Math.ceil(address.length / 2))}</span>
         <wbr />
         <span className="inline-block">{address.slice(Math.ceil(address.length / 2))}</span>
@@ -141,19 +141,19 @@ function Backup({ address, exportKey }: { address: string; exportKey: (address: 
     }
   };
   return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-raised/50 p-4">
+    <div className="flex flex-col gap-3 rounded-2xl border border-edge p-4">
       <div className="flex items-start gap-3">
         <KeyRound className="mt-0.5 size-4 shrink-0 text-soft" aria-hidden="true" />
         <div className="flex flex-col gap-1">
-          <span className="text-[0.875rem] font-medium text-ink">Back up your private key</span>
-          <span className="text-xs leading-relaxed text-soft">
+          <span className="text-[0.90625rem] font-medium text-ink">Back up your private key</span>
+          <span className="text-[0.78125rem] leading-relaxed text-soft">
             Opens a secure window from Privy, our wallet provider. Your key is shown only there, never to score. With it you can open this wallet in Phantom or any Solana wallet.
           </span>
         </div>
       </div>
       <div className="flex items-start gap-3 rounded-xl bg-down-tint/40 p-3">
         <ShieldAlert className="mt-0.5 size-4 shrink-0 text-down" aria-hidden="true" />
-        <span className="text-xs leading-relaxed text-soft">
+        <span className="text-[0.78125rem] leading-relaxed text-soft">
           Anyone with this key controls the wallet. Write it down or keep it in a password manager. Never share it, and never paste it into a website or chat. score will never ask for it.
         </span>
       </div>
@@ -169,5 +169,5 @@ function KeyNote({ kind }: { kind: "embedded" | "external" | null }) {
     kind === "external"
       ? "Your key stays in your own wallet app (such as Phantom). Back it up there."
       : "This test wallet's key is kept in this browser only. Clearing site data removes it, so use it for devnet testing only.";
-  return <p className="rounded-2xl bg-raised/50 p-4 text-xs leading-relaxed text-soft">{text}</p>;
+  return <p className="rounded-2xl border border-edge p-4 text-[0.78125rem] leading-relaxed text-soft">{text}</p>;
 }

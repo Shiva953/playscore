@@ -16,7 +16,7 @@ export function MatchdayPill({ className }: { className?: string }) {
     <Link
       href="/matchday"
       className={cn(
-        "inline-flex h-8 items-center gap-2 rounded-full bg-surface px-3 ring-1 ring-edge ring-inset text-[0.8125rem] whitespace-nowrap text-soft transition-colors duration-150 hover:bg-raised",
+        "inline-flex h-8 items-center gap-2 rounded-full glass px-3 ring-1 ring-edge ring-inset text-[0.84375rem] whitespace-nowrap text-soft transition-colors duration-150 hover:bg-white/[0.04]",
         className
       )}
     >

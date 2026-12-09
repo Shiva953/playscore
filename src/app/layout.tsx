@@ -7,6 +7,7 @@ import { BottomTabBar } from "@/components/shell/bottom-tab-bar";
 import { SiteFooter } from "@/components/shell/site-footer";
 import { GlobalModals } from "@/components/modals/global-modals";
 import { ChromeGate } from "@/components/shell/chrome-gate";
+import { StatusBar } from "@/components/shell/status-bar";
 import { cn } from "@/lib/utils";
 
 // Type (8 Nov, chosen with ui-ux-pro-max and checked against taste and unslop): Barlow Condensed for display
@@ -35,15 +36,20 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" suppressHydrationWarning className={cn("dark", text.variable, display.variable)}>
       <body className="min-h-dvh">
         <Providers>
-          <div className="flex min-h-dvh flex-col">
+          {/* The trade terminal is one screen on desktop: the column locks to the viewport, the footer gives way
+              to the status bar, and each pane scrolls on its own. */}
+          <div className="flex min-h-dvh flex-col lg:has-[[data-terminal]]:h-dvh lg:has-[[data-terminal]]:overflow-hidden lg:has-[[data-terminal]]:[&>footer]:hidden">
             <ChromeGate app>
               <AppHeader />
             </ChromeGate>
-            <main id="main" className="mx-auto w-full max-w-[1200px] flex-1 px-4 pt-6 pb-24 md:px-6 md:pt-8 md:pb-16 has-[>[data-fullbleed]]:max-w-none has-[>[data-fullbleed]]:px-0 has-[>[data-fullbleed]]:pt-0 has-[>[data-fullbleed]]:pb-0">
+            <main id="main" className="mx-auto w-full max-w-[1600px] flex-1 lg:has-[>[data-terminal]]:min-h-0 px-4 pt-6 pb-24 md:px-6 md:pt-8 md:pb-16 xl:px-8 has-[>[data-fullbleed]]:max-w-none has-[>[data-fullbleed]]:px-0 has-[>[data-fullbleed]]:pt-0 has-[>[data-fullbleed]]:pb-0">
               {children}
             </main>
             <ChromeGate app>
               <SiteFooter />
+            </ChromeGate>
+            <ChromeGate app>
+              <StatusBar />
             </ChromeGate>
           </div>
           <ChromeGate app>

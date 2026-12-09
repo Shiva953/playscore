@@ -107,7 +107,7 @@ export function ClaimPanel({ onClaimed, onBusy, compact = false }: { onClaimed?:
     <AutoHeight innerClassName="flex flex-col gap-4" data-testid="claim-panel">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="num text-2xl font-medium tracking-[-0.02em] text-brand">{formatUsd(c.totalUsd)}</span>
-        <span className="text-sm text-soft">
+        <span className="text-[0.90625rem] text-soft">
           ready to claim
           {(() => {
             const n = new Set(c.rows.map((r) => r.roundId)).size;
@@ -118,12 +118,12 @@ export function ClaimPanel({ onClaimed, onBusy, compact = false }: { onClaimed?:
       {!compact ? (
         <ul className="flex flex-col divide-y divide-rule">
           {tokens.lines.map((l) => (
-            <li key={l.playerId} className="num flex items-center justify-between gap-3 py-2.5 text-sm">
+            <li key={l.playerId} className="num flex items-center justify-between gap-3 py-2.5 text-[0.90625rem]">
               {/* The kit is centred on the row; ticker and name share one text baseline beside it. */}
               <span className="flex min-w-0 items-center gap-2.5">
                 <PlayerAvatar id={l.playerId} size={24} mark={false} className="rounded-[7px]" />
                 <span className="flex min-w-0 items-baseline gap-2">
-                  <Ticker ticker={PLAYERS_BY_ID[l.playerId]?.ticker ?? l.playerId} className="shrink-0 text-[0.8125rem] text-ink" />
+                  <Ticker ticker={PLAYERS_BY_ID[l.playerId]?.ticker ?? l.playerId} className="shrink-0 text-[0.84375rem] text-ink" />
                   <span className="truncate text-soft">{PLAYERS_BY_ID[l.playerId]?.name}</span>
                 </span>
               </span>
@@ -137,9 +137,13 @@ export function ClaimPanel({ onClaimed, onBusy, compact = false }: { onClaimed?:
           ))}
         </ul>
       ) : null}
-      <div className="grid gap-2 sm:grid-cols-2">
+      {/* Side by side only when the panel itself has room (a container query, not the viewport): in the
+          portfolio's 320px account column the two choices stack instead of spilling out of the card. */}
+      <div className="@container">
+      <div className="grid gap-2 @sm:grid-cols-2">
         <ActionButton
           size="lg"
+          className="min-w-0 whitespace-normal"
           onClick={() => take("usdc")}
           phase={phaseOf("usdc")}
           disabled={working && phaseOf("usdc") === "idle"}
@@ -152,6 +156,7 @@ export function ClaimPanel({ onClaimed, onBusy, compact = false }: { onClaimed?:
         <ActionButton
           size="lg"
           variant="secondary"
+          className="min-w-0 whitespace-normal"
           onClick={() => take("tokens")}
           phase={phaseOf("tokens")}
           disabled={working && phaseOf("tokens") === "idle"}
@@ -162,10 +167,10 @@ export function ClaimPanel({ onClaimed, onBusy, compact = false }: { onClaimed?:
           Take {formatTokens(tokenCount)} tokens · +10%
         </ActionButton>
       </div>
-      <p className="text-xs text-faint">
-        Tokens come from each player&apos;s reserve and the USDC stays in the dividend vault, which keeps it funded for everyone. New tokens start a
-        fresh hold age, so they carry a higher sell tax for a while.
-        {partial ? " Part of this claim is paid in USDC because a reserve is running out." : ""}
+      </div>
+      <p className="text-[0.78125rem] text-soft">
+        Tokens pay 10% more but start a fresh hold age.
+        {partial ? " Part is paid in USDC: a reserve is running low." : ""}
       </p>
     </AutoHeight>
   );
@@ -179,7 +184,7 @@ function Confirmation({ claimed }: { claimed: Claimed }) {
       <div className="flex items-center gap-3">
         <CheckDraw ring className="size-9 text-brand" />
         <div className="flex min-w-0 flex-col">
-          <span className="text-sm text-soft">{usdc ? "Claimed to your cash" : "Claimed as tokens"}</span>
+          <span className="text-[0.90625rem] text-soft">{usdc ? "Claimed to your cash" : "Claimed as tokens"}</span>
           <span className="text-[2.125rem] leading-[1.06] text-brand">
             {usdc ? (
               <TickUp value={claimed.usd} format={(n) => formatUsd(n)} className="fig-prop" />
@@ -189,7 +194,7 @@ function Confirmation({ claimed }: { claimed: Claimed }) {
           </span>
         </div>
       </div>
-      <p className="text-sm text-soft">
+      <p className="text-[0.90625rem] text-soft">
         {usdc
           ? "It's in your cash now, ready to trade or withdraw."
           : `Worth ${formatUsd(claimed.usd)} at today's prices, added to the players that earned it. They start a fresh hold age.`}

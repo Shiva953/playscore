@@ -14,7 +14,9 @@ import {
   PROTOCOL_CONFIG,
   RESTRICTED_COUNTRIES,
   S_MAX,
-  ammBook,
+  bookTick,
+  gridBook,
+  tickFits,
   competitionsFor,
   emptyPoints,
   holdAgeDays,
@@ -81,8 +83,10 @@ const BURNER_KEY = "score:burner:v1";
 const usd = (micro: number | null | undefined) => (micro ?? 0) / M;
 const tok = (base: number | null | undefined) => (base ?? 0) / M;
 const px = (p: number | null | undefined) => (p ?? 0) / PX;
-const fmtUsd = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
-const fmtTok = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: n < 100 ? 2 : 0 });
+const fmtUsd = (n: number) =>
+  `$${n.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+const fmtTok = (n: number) =>
+  n.toLocaleString("en-US", { maximumFractionDigits: n < 100 ? 2 : 0 });
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -114,7 +118,12 @@ interface MarketDetail extends MarketRow {
   protocolShare: number;
   activeLiquidity: string | null;
   trades: TradeRow[];
-  dividends: { round: number; payout: number; circulating: number; ts: number }[];
+  dividends: {
+    round: number;
+    payout: number;
+    circulating: number;
+    ts: number;
+  }[];
   dividendsPaid: number;
 }
 interface TradeRow {
@@ -144,11 +153,54 @@ interface UserView {
   deposits: number;
   withdrawals: number;
   realized: number;
-  positions: { player: number; amount: number; locked: number; entryTs: number; capBought: number; cost: number; costTokens: number; realized: number; px: number }[];
-  lps: { id: number; player: number; liquidity: string; share: number; tokens: number; usdc: number; feeTokens: number; feeUsdc: number; value: number; deposited: number; entryPx: number; entryTs: number }[];
-  orders: { id: number; player: number; side: "buy" | "sell"; px: number; remaining: number }[];
-  claims: { round: number; player: number; amount: number; electionPx: number | null }[];
-  activity: { id: string; seq: number; ts: number; kind: string; player: number | null; usdc: number; tokens: number; detail: string }[];
+  positions: {
+    player: number;
+    amount: number;
+    locked: number;
+    entryTs: number;
+    capBought: number;
+    cost: number;
+    costTokens: number;
+    realized: number;
+    px: number;
+  }[];
+  lps: {
+    id: number;
+    player: number;
+    liquidity: string;
+    share: number;
+    tokens: number;
+    usdc: number;
+    feeTokens: number;
+    feeUsdc: number;
+    value: number;
+    deposited: number;
+    entryPx: number;
+    entryTs: number;
+  }[];
+  orders: {
+    id: number;
+    player: number;
+    side: "buy" | "sell";
+    px: number;
+    remaining: number;
+  }[];
+  claims: {
+    round: number;
+    player: number;
+    amount: number;
+    electionPx: number | null;
+  }[];
+  activity: {
+    id: string;
+    seq: number;
+    ts: number;
+    kind: string;
+    player: number | null;
+    usdc: number;
+    tokens: number;
+    detail: string;
+  }[];
 }
 /** score-node's "user" stream event: the numbers a waiting action needs. */
 interface UserEvent {
@@ -205,34 +257,84 @@ interface QuoteOut {
 
 // ------------------------------------------------------------------ errors
 
-function engineError(code: string | null | undefined, ctx: { ticker?: string } = {}): ProtocolError {
+function engineError(
+  code: string | null | undefined,
+  ctx: { ticker?: string } = {}
+): ProtocolError {
   const t = ctx.ticker ? `$${ctx.ticker}` : "tokens";
   const map: Record<string, [ProtocolErrorCode, string]> = {
-    InsufficientFunds: ["INSUFFICIENT_USDC", "Not enough USDC in your balance."],
+    InsufficientFunds: [
+      "INSUFFICIENT_USDC",
+      "Not enough USDC in your balance.",
+    ],
     InsufficientTokens: ["INSUFFICIENT_TOKENS", `You don't hold enough ${t}.`],
-    Slippage: ["INVALID_AMOUNT", "The price moved before your order landed. Check the new quote and try again."],
-    AccountLimit: ["CAP_PER_ACCOUNT", "You've reached the 240,000-token launch limit for this player."],
-    PurchaseLimit: ["CAP_PER_PURCHASE", "Launch limit: 240,000 tokens per purchase."],
-    WrongState: ["ALREADY_BONDED", "This player's market just changed (it may have bonded). Try again."],
-    Paused: ["NETWORK", "Trading is paused for a moment. Deposits, withdrawals and claims still work."],
+    Slippage: [
+      "INVALID_AMOUNT",
+      "The price moved before your order landed. Check the new quote and try again.",
+    ],
+    AccountLimit: [
+      "CAP_PER_ACCOUNT",
+      "You've reached the 240,000-token launch limit for this player.",
+    ],
+    PurchaseLimit: [
+      "CAP_PER_PURCHASE",
+      "Launch limit: 240,000 tokens per purchase.",
+    ],
+    WrongState: [
+      "ALREADY_BONDED",
+      "This player's market just changed (it may have bonded). Try again.",
+    ],
+    Paused: [
+      "NETWORK",
+      "Trading is paused for a moment. Deposits, withdrawals and claims still work.",
+    ],
     NoFill: ["INSUFFICIENT_LIQUIDITY", "Nothing fills at that size or price."],
-    TooManyOrders: ["INVALID_AMOUNT", "You have the most open orders allowed. Cancel one first."],
-    TooManyPositions: ["INVALID_AMOUNT", "You have the most liquidity positions allowed."],
-    BadAmount: ["INVALID_AMOUNT", "That amount is too small. Orders and liquidity start at $1."],
+    TooManyOrders: [
+      "INVALID_AMOUNT",
+      "You have the most open orders allowed. Cancel one first.",
+    ],
+    TooManyPositions: [
+      "INVALID_AMOUNT",
+      "You have the most liquidity positions allowed.",
+    ],
+    BadAmount: [
+      "INVALID_AMOUNT",
+      "That amount is too small. Orders and liquidity start at $1.",
+    ],
     BadPrice: ["INVALID_AMOUNT", "That limit price isn't allowed."],
     WouldCross: ["INVALID_AMOUNT", "That price would trade right away."],
     NothingToClaim: ["NOTHING_TO_CLAIM", "Nothing left to claim."],
-    ReserveLow: ["INSUFFICIENT_LIQUIDITY", "The player's token reserve is too low for a token claim. Take USDC instead."],
+    ReserveLow: [
+      "INSUFFICIENT_LIQUIDITY",
+      "The player's token reserve is too low for a token claim. Take USDC instead.",
+    ],
     UnknownPlayer: ["NOT_LAUNCHED", "This player hasn't launched yet."],
-    UnknownPosition: ["INSUFFICIENT_SHARES", "That liquidity position is gone."],
+    UnknownPosition: [
+      "INSUFFICIENT_SHARES",
+      "That liquidity position is gone.",
+    ],
     UnknownOrder: ["NOT_FOUND", "That order already filled or was cancelled."],
     NotOwner: ["NOT_FOUND", "That isn't yours."],
-    BadNonce: ["NETWORK", "Another tab sent an order at the same moment. Try again."],
-    BadSignature: ["NOT_SIGNED_IN", "Your wallet signature didn't check out. Sign in again."],
-    NETWORK: ["NETWORK", "Can't reach the score server. Check your connection and try again."],
+    BadNonce: [
+      "NETWORK",
+      "Another tab sent an order at the same moment. Try again.",
+    ],
+    BadSignature: [
+      "NOT_SIGNED_IN",
+      "Your wallet signature didn't check out. Sign in again.",
+    ],
+    NETWORK: [
+      "NETWORK",
+      "Can't reach the score server. Check your connection and try again.",
+    ],
   };
   const hit = code ? map[code] : undefined;
-  return hit ? new ProtocolError(hit[0], hit[1]) : new ProtocolError("NETWORK", "Something went wrong on the server. Try again.");
+  return hit
+    ? new ProtocolError(hit[0], hit[1])
+    : new ProtocolError(
+        "NETWORK",
+        "Something went wrong on the server. Try again."
+      );
 }
 
 /**
@@ -242,12 +344,15 @@ function engineError(code: string | null | undefined, ctx: { ticker?: string } =
 function timing(label: string, t0: number): void {
   if (typeof window === "undefined") return;
   const ms = Math.round(performance.now() - t0);
-  const w = window as unknown as { __scoreTimings?: { label: string; ms: number; at: number }[] };
+  const w = window as unknown as {
+    __scoreTimings?: { label: string; ms: number; at: number }[];
+  };
   const list = (w.__scoreTimings ??= []);
   list.push({ label, ms, at: Date.now() });
   if (list.length > 50) list.shift();
   try {
-    if (localStorage.getItem("scoreTiming") === "1") console.info(`[score] ${label}: ${ms} ms`);
+    if (localStorage.getItem("scoreTiming") === "1")
+      console.info(`[score] ${label}: ${ms} ms`);
   } catch {
     // storage blocked: the list above still has it
   }
@@ -257,12 +362,23 @@ function rethrow(e: unknown, ctx: { ticker?: string } = {}): never {
   if (e instanceof ProtocolError) throw e;
   if (e instanceof ApiError) {
     if (e.code) throw engineError(e.code, ctx);
-    if (e.status === 409) throw new ProtocolError("NETWORK", "The protocol is closed (exit mode). Withdraw on-chain from the docs page.");
+    if (e.status === 409)
+      throw new ProtocolError(
+        "NETWORK",
+        "The protocol is closed (exit mode). Withdraw on-chain from the docs page."
+      );
     if (e.status === 503) throw new ProtocolError("NETWORK", e.message);
-    throw new ProtocolError("NETWORK", e.message || "Something went wrong. Try again.");
+    throw new ProtocolError(
+      "NETWORK",
+      e.message || "Something went wrong. Try again."
+    );
   }
-  if (e instanceof Error && /reject|denied|cancel/i.test(e.message)) throw new ProtocolError("INVALID_AMOUNT", "You cancelled the signature.");
-  throw new ProtocolError("NETWORK", e instanceof Error ? e.message : "Something went wrong. Try again.");
+  if (e instanceof Error && /reject|denied|cancel/i.test(e.message))
+    throw new ProtocolError("INVALID_AMOUNT", "You cancelled the signature.");
+  throw new ProtocolError(
+    "NETWORK",
+    e instanceof Error ? e.message : "Something went wrong. Try again."
+  );
 }
 
 // ------------------------------------------------------------------ client
@@ -292,6 +408,10 @@ export class ApiProtocolClient implements ProtocolClient {
   private oraclePlayers = new Map<string, OraclePlayer>();
   private oracleAt = 0;
   private markets = new Map<number, MarketRow>();
+  /** The last full read of each market, so a streamed price can redraw its book without another fetch. */
+  private details = new Map<number, MarketDetail>();
+  /** Each book's price grid, kept while it still fits so the ladder doesn't re-grid as the price drifts. */
+  private ticks = new Map<number, number>();
   private lastRound: OracleRound | null = null;
   private user: UserView | null = null;
   private sockets: WebSocket[] = [];
@@ -299,7 +419,10 @@ export class ApiProtocolClient implements ProtocolClient {
   /** Bumped on stop(): a socket from an earlier start never reconnects or reports. */
   private gen = 0;
   private stoppedOnce = false;
-  private settling = new Map<number, { pool: number; timer: ReturnType<typeof setTimeout> }>();
+  private settling = new Map<
+    number,
+    { pool: number; timer: ReturnType<typeof setTimeout> }
+  >();
   private funding = false;
   /** Pushed "user" events for the signed-in user, for actions waiting on them (no polling). */
   private userWaiters = new Set<(m: UserEvent) => void>();
@@ -311,8 +434,13 @@ export class ApiProtocolClient implements ProtocolClient {
   constructor(private opts: ApiClientOptions) {
     this.node = new NodeApi(opts.node);
     this.oracle = opts.oracle;
-    this.session = loadJson<UserSession>(SESSION_KEY, (v): v is UserSession => !!v && typeof (v as UserSession).address === "string");
-    if (opts.burner && this.session) void this.burnerSigner().then((s) => this.setSigner(s));
+    this.session = loadJson<UserSession>(
+      SESSION_KEY,
+      (v): v is UserSession =>
+        !!v && typeof (v as UserSession).address === "string"
+    );
+    if (opts.burner && this.session)
+      void this.burnerSigner().then((s) => this.setSigner(s));
   }
 
   // ------------------------------------------------------------ wiring
@@ -328,26 +456,43 @@ export class ApiProtocolClient implements ProtocolClient {
     this.accessToken = f;
   }
   private async needSigner(waitMs = 8_000): Promise<ScoreSigner> {
-    if (!this.session) throw new ProtocolError("NOT_SIGNED_IN", "Sign in to trade.");
-    if (this.signer && this.signer.address === this.session.address) return this.signer;
+    if (!this.session)
+      throw new ProtocolError("NOT_SIGNED_IN", "Sign in to trade.");
+    if (this.signer && this.signer.address === this.session.address)
+      return this.signer;
     // Privy restores its wallet a moment after load (and creates it on a first sign-in): wait for it.
-    const s = await Promise.race([new Promise<ScoreSigner>((ok) => this.signerWaiters.push(ok)), sleep(waitMs).then(() => null)]);
-    if (!s || s.address !== this.session.address) throw new ProtocolError("NOT_SIGNED_IN", "Your wallet isn't connected. Sign in again.");
+    const s = await Promise.race([
+      new Promise<ScoreSigner>((ok) => this.signerWaiters.push(ok)),
+      sleep(waitMs).then(() => null),
+    ]);
+    if (!s || s.address !== this.session.address)
+      throw new ProtocolError(
+        "NOT_SIGNED_IN",
+        "Your wallet isn't connected. Sign in again."
+      );
     return s;
   }
 
   private async burnerSigner(): Promise<ScoreSigner> {
-    const { createKeyPairSignerFromBytes, createKeyPairFromPrivateKeyBytes } = await import("@solana/kit");
+    const { createKeyPairSignerFromBytes, createKeyPairFromPrivateKeyBytes } =
+      await import("@solana/kit");
     const { keypairSigner } = await import("@/lib/score-api/node");
-    let bytes = loadJson<number[]>(BURNER_KEY, (v): v is number[] => Array.isArray(v) && v.length === 64);
+    let bytes = loadJson<number[]>(
+      BURNER_KEY,
+      (v): v is number[] => Array.isArray(v) && v.length === 64
+    );
     if (!bytes) {
       const seed = crypto.getRandomValues(new Uint8Array(32));
       const kp = await createKeyPairFromPrivateKeyBytes(seed, true);
-      const pub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+      const pub = new Uint8Array(
+        await crypto.subtle.exportKey("raw", kp.publicKey)
+      );
       bytes = [...seed, ...pub];
       saveJson(BURNER_KEY, bytes);
     }
-    return keypairSigner(await createKeyPairSignerFromBytes(new Uint8Array(bytes)));
+    return keypairSigner(
+      await createKeyPairSignerFromBytes(new Uint8Array(bytes))
+    );
   }
 
   private emit(e: ProtocolEvent): void {
@@ -364,8 +509,18 @@ export class ApiProtocolClient implements ProtocolClient {
     this.running = true;
     const gen = this.gen;
     // The live stream comes from wherever reads go: the nearest replica once one is picked.
-    void this.pickReader().finally(() => this.connect(() => `${this.node.readUrl.replace(/^http/, "ws")}/v1/view/stream`, (m) => this.onNodeEvent(m), gen));
-    this.connect(`${this.oracle.replace(/^http/, "ws")}/v1/stream`, (m) => this.onOracleEvent(m), gen);
+    void this.pickReader().finally(() =>
+      this.connect(
+        () => `${this.node.readUrl.replace(/^http/, "ws")}/v1/view/stream`,
+        (m) => this.onNodeEvent(m),
+        gen
+      )
+    );
+    this.connect(
+      `${this.oracle.replace(/^http/, "ws")}/v1/stream`,
+      (m) => this.onOracleEvent(m),
+      gen
+    );
     // Back from a hidden tab: prices and rounds moved on while we weren't listening.
     if (this.stoppedOnce) this.emit({ type: "session" });
   }
@@ -383,8 +538,10 @@ export class ApiProtocolClient implements ProtocolClient {
    */
   private pickReader(): Promise<void> {
     const replicas = this.opts.readers ?? [];
-    if (!replicas.length || typeof fetch === "undefined") return Promise.resolve();
-    if (this.readerPick && Date.now() - this.readerAt < 10 * 60_000) return this.readerPick;
+    if (!replicas.length || typeof fetch === "undefined")
+      return Promise.resolve();
+    if (this.readerPick && Date.now() - this.readerAt < 10 * 60_000)
+      return this.readerPick;
     this.readerAt = Date.now();
     this.node.onReaderDown = () => {
       // Reads already went back to the primary; move the stream too, and look again in a minute.
@@ -393,9 +550,13 @@ export class ApiProtocolClient implements ProtocolClient {
     };
     const probe = async (u: string): Promise<number> => {
       try {
-        await fetch(`${u}/v1/view/head`, { signal: AbortSignal.timeout(2_000) });
+        await fetch(`${u}/v1/view/head`, {
+          signal: AbortSignal.timeout(2_000),
+        });
         const t = performance.now();
-        const r = await fetch(`${u}/v1/view/head`, { signal: AbortSignal.timeout(2_000) });
+        const r = await fetch(`${u}/v1/view/head`, {
+          signal: AbortSignal.timeout(2_000),
+        });
         return r.ok ? performance.now() - t : Infinity;
       } catch {
         return Infinity;
@@ -410,8 +571,14 @@ export class ApiProtocolClient implements ProtocolClient {
         if (t < ms[best]!) best = i;
       });
       // Writes go to the primary anyway: a replica has to save real time to be worth it.
-      this.node.setReader(best > 0 && ms[best]! + 25 < ms[0]! ? all[best]! : null);
-      if (typeof window !== "undefined") (window as unknown as { __scoreReader?: unknown }).__scoreReader = { url: this.node.readUrl, ms: Object.fromEntries(all.map((u, i) => [u, Math.round(ms[i]!)])) };
+      this.node.setReader(
+        best > 0 && ms[best]! + 25 < ms[0]! ? all[best]! : null
+      );
+      if (typeof window !== "undefined")
+        (window as unknown as { __scoreReader?: unknown }).__scoreReader = {
+          url: this.node.readUrl,
+          ms: Object.fromEntries(all.map((u, i) => [u, Math.round(ms[i]!)])),
+        };
       if (this.node.readUrl !== before) this.restream();
     })();
     return this.readerPick;
@@ -423,7 +590,8 @@ export class ApiProtocolClient implements ProtocolClient {
     const oracle = this.oracle.replace(/^http/, "ws");
     for (const s of this.sockets) {
       if (s.url.startsWith(oracle)) continue;
-      if (s.url.startsWith(node) && this.node.readUrl === this.opts.node) continue;
+      if (s.url.startsWith(node) && this.node.readUrl === this.opts.node)
+        continue;
       this.moving.add(s);
       s.close();
     }
@@ -437,8 +605,14 @@ export class ApiProtocolClient implements ProtocolClient {
     for (const s of this.sockets.splice(0)) s.close();
   }
 
-  private connect(target: string | (() => string), onMsg: (m: any) => void, gen: number, attempt = 0): void {
-    if (!this.running || gen !== this.gen || typeof WebSocket === "undefined") return;
+  private connect(
+    target: string | (() => string),
+    onMsg: (m: any) => void,
+    gen: number,
+    attempt = 0
+  ): void {
+    if (!this.running || gen !== this.gen || typeof WebSocket === "undefined")
+      return;
     const url = typeof target === "string" ? target : target();
     const ws = new WebSocket(url);
     this.sockets.push(ws);
@@ -473,7 +647,10 @@ export class ApiProtocolClient implements ProtocolClient {
       // never opened (a slow first connect, a devnet blip) retries quietly: the app still reads
       // everything over HTTP, so a notice then is noise, not news.
       if (opened) this.emit({ type: "connection", online: false });
-      setTimeout(() => this.connect(target, onMsg, gen, attempt + 1), Math.min(10_000, 500 * 2 ** Math.min(attempt, 5)));
+      setTimeout(
+        () => this.connect(target, onMsg, gen, attempt + 1),
+        Math.min(10_000, 500 * 2 ** Math.min(attempt, 5))
+      );
     };
   }
 
@@ -482,29 +659,81 @@ export class ApiProtocolClient implements ProtocolClient {
   }
 
   private onNodeEvent(m: any): void {
-    const id = typeof m.player === "number" ? this.slugs.get(m.player) : undefined;
+    const id =
+      typeof m.player === "number" ? this.slugs.get(m.player) : undefined;
     switch (m.type) {
       case "trade": {
         if (!id) return;
-        this.emit({ type: "trade", trade: this.tradeOf({ ...m, id: m.seq, mine: m.user === this.me() }) });
+        this.emit({
+          type: "trade",
+          trade: this.tradeOf({ ...m, id: m.seq, mine: m.user === this.me() }),
+        });
         return;
       }
       case "market":
-      case "listed":
-        if (id) this.emit({ type: "market", playerIds: [id] });
+      case "listed": {
+        if (!id) return;
+        // A trade moved the pool: redraw the book and price from the streamed price now (the swap leaves the
+        // active liquidity alone), and let the full refetch catch up behind it.
+        const d = this.details.get(m.player);
+        // Any quote for this player was priced before this move: the next order quotes afresh.
+        if (m.type === "market")
+          for (const k of this.quotes.keys())
+            if (k.includes(`:${id}:`)) this.quotes.delete(k);
+        if (
+          m.type === "market" &&
+          d &&
+          typeof m.px === "number" &&
+          m.px > 0 &&
+          m.px !== d.px
+        ) {
+          const next = { ...d, px: m.px };
+          this.emit({
+            type: "tick",
+            playerId: id,
+            price: px(m.px),
+            book: this.bookOf(m.player, next),
+          });
+        }
+        this.emit({ type: "market", playerIds: [id] });
         return;
+      }
       case "bonded":
-        if (id) this.emit({ type: "bonded", playerId: id, mine: m.user === this.me(), split: { pool: usd(m.split?.pool), vault: usd(m.split?.vault), treasury: usd(m.split?.treasury) } });
+        if (id)
+          this.emit({
+            type: "bonded",
+            playerId: id,
+            mine: m.user === this.me(),
+            split: {
+              pool: usd(m.split?.pool),
+              vault: usd(m.split?.vault),
+              treasury: usd(m.split?.treasury),
+            },
+          });
         return;
       case "fill":
         if (id && m.user === this.me()) {
-          const order: LimitOrder = { id: `fill-${m.seq}`, playerId: id, ticker: PLAYERS_BY_ID[id]?.ticker ?? id, side: m.side, price: m.tokens > 0 ? m.usdc / m.tokens : 0, usdc: usd(m.usdc), tokens: tok(m.tokens), createdAt: Date.now() };
-          this.emit({ type: "order-filled", order, summary: `${m.side === "buy" ? "Bought" : "Sold"} ${fmtTok(tok(m.tokens))} $${order.ticker} for ${fmtUsd(usd(m.usdc))}` });
+          const order: LimitOrder = {
+            id: `fill-${m.seq}`,
+            playerId: id,
+            ticker: PLAYERS_BY_ID[id]?.ticker ?? id,
+            side: m.side,
+            price: m.tokens > 0 ? m.usdc / m.tokens : 0,
+            usdc: usd(m.usdc),
+            tokens: tok(m.tokens),
+            createdAt: Date.now(),
+          };
+          this.emit({
+            type: "order-filled",
+            order,
+            summary: `${m.side === "buy" ? "Bought" : "Sold"} ${fmtTok(tok(m.tokens))} $${order.ticker} for ${fmtUsd(usd(m.usdc))}`,
+          });
         }
         return;
       case "user":
         if (m.user === this.me()) {
-          if (typeof m.nonce === "number") this.node.noteNonce(m.user, BigInt(m.nonce));
+          if (typeof m.nonce === "number")
+            this.node.noteNonce(m.user, BigInt(m.nonce));
           for (const w of this.userWaiters) w(m);
           this.emit({ type: "user" });
         }
@@ -530,11 +759,23 @@ export class ApiProtocolClient implements ProtocolClient {
     }
   }
 
-  private async settledFor(round: number, pool: number, mine: boolean): Promise<void> {
+  private async settledFor(
+    round: number,
+    pool: number,
+    mine: boolean
+  ): Promise<void> {
     let myDividends = 0;
     if (mine && this.me()) {
-      const res = await this.node.get<{ round: number; mine: { player: number; amount: number }[] }[]>(`/v1/view/results?limit=3&user=${this.me()}`).catch(() => []);
-      myDividends = usd(res.find((r) => r.round === round)?.mine.reduce((a, x) => a + x.amount, 0) ?? 0);
+      const res = await this.node
+        .get<{ round: number; mine: { player: number; amount: number }[] }[]>(
+          `/v1/view/results?limit=3&user=${this.me()}`
+        )
+        .catch(() => []);
+      myDividends = usd(
+        res
+          .find((r) => r.round === round)
+          ?.mine.reduce((a, x) => a + x.amount, 0) ?? 0
+      );
     }
     this.emit({ type: "settled", round, pool, myDividends });
   }
@@ -548,7 +789,9 @@ export class ApiProtocolClient implements ProtocolClient {
         this.emit({ type: "match", events: m.events as MatchEventView[] });
         return;
       case "snapshot":
-        void this.myKickoffTokens(m.round).then((myTokens) => this.emit({ type: "snapshot", round: m.round, myTokens }));
+        void this.myKickoffTokens(m.round).then((myTokens) =>
+          this.emit({ type: "snapshot", round: m.round, myTokens })
+        );
         return;
       case "launched":
         this.oracleAt = 0;
@@ -573,15 +816,30 @@ export class ApiProtocolClient implements ProtocolClient {
   private async myKickoffTokens(round: number): Promise<number> {
     const me = this.me();
     if (!me) return 0;
-    const snap = await this.node.get<{ players: { mine: number }[] } | null>(`/v1/view/rounds/${round}/snapshot?user=${me}`).catch(() => null);
+    const snap = await this.node
+      .get<{ players: { mine: number }[] } | null>(
+        `/v1/view/rounds/${round}/snapshot?user=${me}`
+      )
+      .catch(() => null);
     return tok(snap?.players.reduce((a, p) => a + p.mine, 0) ?? 0);
   }
 
   // ------------------------------------------------------------ registry + markets
 
   private async loadOracle(force = false): Promise<void> {
-    if (!force && this.oraclePlayers.size && Date.now() - this.oracleAt < 15_000) return;
-    const r = await fetch(`${this.oracle}/v1/players`).then((x) => x.json() as Promise<{ ids: Record<string, number>; players: OraclePlayer[] }>);
+    if (
+      !force &&
+      this.oraclePlayers.size &&
+      Date.now() - this.oracleAt < 15_000
+    )
+      return;
+    const r = await fetch(`${this.oracle}/v1/players`).then(
+      (x) =>
+        x.json() as Promise<{
+          ids: Record<string, number>;
+          players: OraclePlayer[];
+        }>
+    );
     this.ids = new Map(Object.entries(r.ids));
     this.slugs = new Map(Object.entries(r.ids).map(([k, v]) => [v, k]));
     this.oraclePlayers = new Map(r.players.map((p) => [p.id, p]));
@@ -590,7 +848,8 @@ export class ApiProtocolClient implements ProtocolClient {
 
   private engineId(id: PlayerId): number {
     const n = this.ids.get(id);
-    if (n === undefined) throw new ProtocolError("NOT_FOUND", `No player "${id}".`);
+    if (n === undefined)
+      throw new ProtocolError("NOT_FOUND", `No player "${id}".`);
     return n;
   }
 
@@ -598,14 +857,18 @@ export class ApiProtocolClient implements ProtocolClient {
     return this.seenSeq ? `after=${this.seenSeq}` : "";
   }
 
-  private marketsLoad: { at: number; seq: number; p: Promise<void> } | null = null;
+  private marketsLoad: { at: number; seq: number; p: Promise<void> } | null =
+    null;
   /** All markets. Concurrent and back-to-back reads (one per player list on screen) share one request. */
   private loadMarkets(): Promise<void> {
     const hit = this.marketsLoad;
-    if (hit && hit.seq >= this.seenSeq && Date.now() - hit.at < 250) return hit.p;
-    const p = this.node.get<{ markets: MarketRow[] }>(`/v1/view/markets?${this.after()}`).then((r) => {
-      this.markets = new Map(r.markets.map((m) => [m.player, m]));
-    });
+    if (hit && hit.seq >= this.seenSeq && Date.now() - hit.at < 250)
+      return hit.p;
+    const p = this.node
+      .get<{ markets: MarketRow[] }>(`/v1/view/markets?${this.after()}`)
+      .then((r) => {
+        this.markets = new Map(r.markets.map((m) => [m.player, m]));
+      });
     this.marketsLoad = { at: Date.now(), seq: this.seenSeq, p };
     p.catch(() => (this.marketsLoad = null));
     return p;
@@ -613,7 +876,9 @@ export class ApiProtocolClient implements ProtocolClient {
 
   private async loadRound(): Promise<OracleRound> {
     const t0 = Date.now();
-    const r = await fetch(`${this.oracle}/v1/round`).then((x) => x.json() as Promise<OracleRound & { serverNow?: number }>);
+    const r = await fetch(`${this.oracle}/v1/round`).then(
+      (x) => x.json() as Promise<OracleRound & { serverNow?: number }>
+    );
     // Countdowns run on this device's clock: shift the server's times by the difference.
     if (r.serverNow) {
       const skew = (t0 + Date.now()) / 2 - r.serverNow;
@@ -626,16 +891,64 @@ export class ApiProtocolClient implements ProtocolClient {
     return r;
   }
 
+  /**
+   * Your view. Reads that land together (the player, the portfolio and the round all want it) share one request,
+   * and a result under a second old is reused unless you've acted since (`seenSeq` moved), so a busy market
+   * doesn't multiply it.
+   */
+  private userLoad: {
+    at: number;
+    seq: number;
+    me: string;
+    p: Promise<UserView>;
+  } | null = null;
   private async loadUser(): Promise<UserView | null> {
     const me = this.me();
     if (!me) return (this.user = null);
-    this.user = await this.node.get<UserView>(`/v1/view/users/${me}?${this.after()}`);
-    // The next order then signs without asking the server for a nonce.
-    if (typeof this.user.nonce === "number") this.node.noteNonce(me, BigInt(this.user.nonce));
-    return this.user;
+    const hit = this.userLoad;
+    if (
+      hit &&
+      hit.me === me &&
+      hit.seq >= this.seenSeq &&
+      Date.now() - hit.at < 1_000
+    )
+      return hit.p;
+    const p = this.node
+      .get<UserView>(`/v1/view/users/${me}?${this.after()}`)
+      .then((u) => {
+        this.user = u;
+        // The next order then signs without asking the server for a nonce.
+        if (typeof u.nonce === "number")
+          this.node.noteNonce(me, BigInt(u.nonce));
+        return u;
+      });
+    this.userLoad = { at: Date.now(), seq: this.seenSeq, me, p };
+    p.catch(() => {
+      if (this.userLoad?.p === p) this.userLoad = null;
+    });
+    return p;
   }
 
-  private async base(): Promise<void> {
+  /**
+   * The listings and the market list every read builds on. Reads other than the market list itself use the copy
+   * already here when it is under 30 s old and you haven't acted since (refreshing it in the background once it is
+   * over 2 s old), so a player switch is one round trip, not the 57 kB list and then the player. Streamed prices are
+   * patched into the screen separately (`tick`), so a few seconds' lag here only touches 24 h figures.
+   */
+  private async base(fresh = false): Promise<void> {
+    const hit = this.marketsLoad;
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (
+      !fresh &&
+      this.markets.size &&
+      hit &&
+      hit.seq >= this.seenSeq &&
+      age < 30_000
+    ) {
+      if (age > 2_000) void this.loadMarkets().catch(() => {});
+      await this.loadOracle().catch(rethrow);
+      return;
+    }
     await Promise.all([this.loadOracle(), this.loadMarkets()]).catch(rethrow);
   }
 
@@ -669,13 +982,24 @@ export class ApiProtocolClient implements ProtocolClient {
       price,
       change24h: p24 > 0 ? price / p24 - 1 : 0,
       volume24h: usd(m?.volume24h),
-      raised: m ? (m.state === "bonded" ? PROTOCOL_CONFIG.curve.bondThresholdUsdc : usd(m.raised)) : 0,
-      bondProgress: !m ? 0 : m.state === "bonded" ? 1 : Math.min(1, m.raised / m.threshold),
+      raised: m
+        ? m.state === "bonded"
+          ? PROTOCOL_CONFIG.curve.bondThresholdUsdc
+          : usd(m.raised)
+        : 0,
+      bondProgress: !m
+        ? 0
+        : m.state === "bonded"
+          ? 1
+          : Math.min(1, m.raised / m.threshold),
       marketCap: price * tok(m?.minted),
       liquidityUsd: m?.poolUsdc != null ? usd(m.poolUsdc) * 2 : null,
       sparkline: (m?.sparkline ?? []).map(px),
       lastScore: o?.lastScore ?? null,
-      lastBoardRank: o?.lastBoardRank != null && o.lastBoardRank <= 5 ? o.lastBoardRank : null,
+      lastBoardRank:
+        o?.lastBoardRank != null && o.lastBoardRank <= 5
+          ? o.lastBoardRank
+          : null,
       liveScore: o?.liveScore ?? null,
       playsThisWindow: o?.playsThisWindow ?? true,
     };
@@ -688,16 +1012,40 @@ export class ApiProtocolClient implements ProtocolClient {
   }
 
   async listPlayers(filter?: PlayerFilter): Promise<PlayerSummary[]> {
-    await this.base();
+    await this.base(true);
     const q = filter?.search?.trim().toLowerCase();
     return PLAYERS.map((p) => this.summaryOf(p.id))
-      .filter((x) => !filter?.status || filter.status === "all" || x.status === filter.status)
-      .filter((x) => !filter?.league || filter.league === "all" || x.league === filter.league)
-      .filter((x) => !filter?.position || filter.position === "all" || x.position === filter.position)
-      .filter((x) => !q || x.name.toLowerCase().includes(q) || x.ticker.toLowerCase().includes(q) || x.club.toLowerCase().includes(q));
+      .filter(
+        (x) =>
+          !filter?.status ||
+          filter.status === "all" ||
+          x.status === filter.status
+      )
+      .filter(
+        (x) =>
+          !filter?.league ||
+          filter.league === "all" ||
+          x.league === filter.league
+      )
+      .filter(
+        (x) =>
+          !filter?.position ||
+          filter.position === "all" ||
+          x.position === filter.position
+      )
+      .filter(
+        (x) =>
+          !q ||
+          x.name.toLowerCase().includes(q) ||
+          x.ticker.toLowerCase().includes(q) ||
+          x.club.toLowerCase().includes(q)
+      );
   }
 
-  private impactCache = new Map<string, { at: number; rows: PlayerDetail["impactLadder"] }>();
+  private impactCache = new Map<
+    string,
+    { at: number; rows: PlayerDetail["impactLadder"] }
+  >();
   private async impactLadder(n: number): Promise<PlayerDetail["impactLadder"]> {
     const key = String(n);
     const hit = this.impactCache.get(key);
@@ -706,10 +1054,21 @@ export class ApiProtocolClient implements ProtocolClient {
     const rows = await Promise.all(
       sizes.map(async (u) => {
         const [b, s] = await Promise.all([
-          this.node.post<QuoteOut>("/v1/quote", { kind: "buy", player: n, usdc: u * M }),
-          this.node.post<QuoteOut>("/v1/quote", { kind: "sell", player: n, usdc: u * M }),
+          this.node.post<QuoteOut>("/v1/quote", {
+            kind: "buy",
+            player: n,
+            usdc: u * M,
+          }),
+          this.node.post<QuoteOut>("/v1/quote", {
+            kind: "sell",
+            player: n,
+            usdc: u * M,
+          }),
         ]);
-        const imp = (q: QuoteOut) => (q.ok && q.pxAfter && q.pxBefore ? Math.abs(q.pxAfter / q.pxBefore - 1) : NaN);
+        const imp = (q: QuoteOut) =>
+          q.ok && q.pxAfter && q.pxBefore
+            ? Math.abs(q.pxAfter / q.pxBefore - 1)
+            : NaN;
         return { usdc: u, buyImpact: imp(b), sellImpact: imp(s) };
       })
     ).catch(() => null);
@@ -720,21 +1079,33 @@ export class ApiProtocolClient implements ProtocolClient {
   async getPlayer(id: PlayerId): Promise<PlayerDetail> {
     await this.base();
     const pr = PLAYERS_BY_ID[id];
-    if (!pr || !this.ids.has(id)) throw new ProtocolError("NOT_FOUND", `No player "${id}".`);
+    if (!pr || !this.ids.has(id))
+      throw new ProtocolError("NOT_FOUND", `No player "${id}".`);
     const n = this.engineId(id);
     const summary = this.summaryOf(id);
     const listed = this.markets.has(n);
-    // The impact ladder only needs to know the market is bonded, which the cached market list says,
-    // so it runs beside the detail read instead of after it (one round trip, not two).
-    const [d, user, results, early] = await Promise.all([
-      listed ? this.node.get<MarketDetail>(`/v1/view/markets/${n}?${this.after()}${this.me() ? `&user=${this.me()}` : ""}`).catch(rethrow) : Promise.resolve(null),
+    // The impact ladder is eight quotes: a player read never waits for them. A fresh ladder is used if cached;
+    // otherwise the read returns without one and the ladder, once quoted, asks for a re-read (which hits its cache).
+    const cachedLadder = this.impactCache.get(String(n));
+    const ladderFresh = !!cachedLadder && Date.now() - cachedLadder.at < 8_000;
+    const [d, user, results] = await Promise.all([
+      listed
+        ? this.node
+            .get<MarketDetail>(
+              `/v1/view/markets/${n}?${this.after()}${this.me() ? `&user=${this.me()}` : ""}`
+            )
+            .catch(rethrow)
+        : Promise.resolve(null),
       this.loadUser().catch(() => null),
       this.oracleResults(),
-      this.markets.get(n)?.state === "bonded" ? this.impactLadder(n) : Promise.resolve(null),
     ]);
     const o = this.oraclePlayers.get(id);
     const bondedNow = d?.state === "bonded";
-    const ladder = bondedNow ? (early ?? (await this.impactLadder(n))) : null;
+    const ladder = bondedNow ? (cachedLadder?.rows ?? null) : null;
+    if (bondedNow && !ladderFresh)
+      void this.impactLadder(n)
+        .then(() => this.emit({ type: "market", playerIds: [id] }))
+        .catch(() => {});
     const sold = tok(d?.sold);
     const emitted = d ? 2_000_000 - tok(d.reserveLeft) : 0;
     const minted = tok(d?.minted);
@@ -745,10 +1116,23 @@ export class ApiProtocolClient implements ProtocolClient {
     if (d) {
       for (const h of d.holders) {
         const t = tok(h.tokens);
-        holders.push({ label: h.mine ? "You" : short(h.user), tokens: t, share: minted > 0 ? t / minted : 0, isYou: h.mine, kind: h.lp ? "lp" : "holder" });
+        holders.push({
+          label: h.mine ? "You" : short(h.user),
+          tokens: t,
+          share: minted > 0 ? t / minted : 0,
+          isYou: h.mine,
+          kind: h.lp ? "lp" : "holder",
+        });
       }
       const seed = tok(d.protocolTokens);
-      if (seed > 0) holders.push({ label: "Pool · locked protocol seed", tokens: seed, share: minted > 0 ? seed / minted : 0, isYou: false, kind: "protocol" });
+      if (seed > 0)
+        holders.push({
+          label: "Pool · locked protocol seed",
+          tokens: seed,
+          share: minted > 0 ? seed / minted : 0,
+          isYou: false,
+          kind: "protocol",
+        });
       holders.sort((a, b) => b.tokens - a.tokens);
     }
     const labels = new Map(results.map((r) => [r.round, r.windowLabel]));
@@ -757,7 +1141,9 @@ export class ApiProtocolClient implements ProtocolClient {
       competitions: competitionsFor(pr),
       curve: {
         sold: bondedNow ? S_MAX : sold,
-        raised: bondedNow ? PROTOCOL_CONFIG.curve.bondThresholdUsdc : usd(d?.raised),
+        raised: bondedNow
+          ? PROTOCOL_CONFIG.curve.bondThresholdUsdc
+          : usd(d?.raised),
         threshold: PROTOCOL_CONFIG.curve.bondThresholdUsdc,
         sMax: S_MAX,
         spot: bondedNow ? BOND_PRICE : summary.price,
@@ -773,7 +1159,10 @@ export class ApiProtocolClient implements ProtocolClient {
             totalShares: 1,
             protocolShare: d!.protocolShare,
             lpFeeRate: PROTOCOL_CONFIG.pool.lpFeeRate,
-            feeAprDemo: d!.poolUsdc ? (summary.volume24h * PROTOCOL_CONFIG.pool.lpFeeRate * 365) / (usd(d!.poolUsdc) * 2) : 0,
+            feeAprDemo: d!.poolUsdc
+              ? (summary.volume24h * PROTOCOL_CONFIG.pool.lpFeeRate * 365) /
+                (usd(d!.poolUsdc) * 2)
+              : 0,
           }
         : null,
       supply: {
@@ -789,28 +1178,51 @@ export class ApiProtocolClient implements ProtocolClient {
       dividendsPaid: usd(d?.dividendsPaid),
       form: o?.form ?? [],
       impactLadder: ladder,
-      book: bondedNow ? this.bookOf(d!) : null,
+      book: bondedNow ? this.bookOf(n, d!) : null,
       recentTrades: (d?.trades ?? []).slice(0, 20).map((t) => this.tradeOf(t)),
       holders,
-      dividendHistory: (d?.dividends ?? []).map((x) => ({ round: x.round, label: labels.get(x.round) ?? `Round ${x.round}`, playerPayout: usd(x.payout), per10kTokens: x.circulating > 0 ? (x.payout / x.circulating) * 10_000 : 0 })),
+      dividendHistory: (d?.dividends ?? []).map((x) => ({
+        round: x.round,
+        label: labels.get(x.round) ?? `Round ${x.round}`,
+        playerPayout: usd(x.payout),
+        per10kTokens:
+          x.circulating > 0 ? (x.payout / x.circulating) * 10_000 : 0,
+      })),
       holding,
       lpPosition: lp,
     };
   }
 
-  /** The book: resting orders plus the pool's liquidity near the price (as levels). */
-  private bookOf(d: MarketDetail): PlayerDetail["book"] {
+  /** The book: resting orders plus the pool's liquidity near the price, as levels on a fixed price grid. */
+  private bookOf(n: number, d: MarketDetail): PlayerDetail["book"] {
+    this.details.set(n, d);
     const mid = px(d.px);
+    let tick = this.ticks.get(n) ?? 0;
+    if (!tickFits(tick, mid)) this.ticks.set(n, (tick = bookTick(mid)));
     // Virtual reserves of the active range: x = L/√P, y = L·√P (Q64.64 sqrt, base units).
     const L = Number(d.activeLiquidity ?? "0");
     const sqrt = Math.sqrt(d.px / PX) * 2 ** 64; // Q64.64 √price (both assets have 6 decimals)
-    const tokens = L > 0 && sqrt > 0 ? (L * 2 ** 64) / sqrt / M : tok(d.poolTokens);
-    const usdcV = L > 0 && sqrt > 0 ? (L * sqrt) / 2 ** 64 / M : usd(d.poolUsdc);
-    const amm = ammBook({ usdc: usdcV, tokens, totalShares: 1, protocolShares: 1, feeGrowthPerShare: 0 } as never, 10, 0.005);
+    const tokens =
+      L > 0 && sqrt > 0 ? (L * 2 ** 64) / sqrt / M : tok(d.poolTokens);
+    const usdcV =
+      L > 0 && sqrt > 0 ? (L * sqrt) / 2 ** 64 / M : usd(d.poolUsdc);
+    const amm = gridBook(
+      {
+        usdc: usdcV,
+        tokens,
+        totalShares: 1,
+        protocolShares: 1,
+        feeGrowthPerShare: 0,
+      } as never,
+      10,
+      tick
+    );
     const asks = amm.asks.map((l) => ({ ...l }));
     const bids = amm.bids.map((l) => ({ ...l }));
     const place = (levels: typeof asks, price: number, t: number) => {
-      const i = levels.findIndex((l) => (levels === asks ? price <= l.price : price >= l.price));
+      const i = levels.findIndex((l) =>
+        levels === asks ? price <= l.price : price >= l.price
+      );
       const at = i < 0 ? levels.length - 1 : i;
       if (at >= 0) {
         levels[at]!.tokens += t;
@@ -818,7 +1230,8 @@ export class ApiProtocolClient implements ProtocolClient {
       }
     };
     for (const a of d.asks) place(asks, px(a.px), tok(a.tokens));
-    for (const b of d.bids) place(bids, px(b.px), px(b.px) > 0 ? usd(b.usdc) / px(b.px) : 0);
+    for (const b of d.bids)
+      place(bids, px(b.px), px(b.px) > 0 ? usd(b.usdc) / px(b.px) : 0);
     return { mid, asks, bids };
   }
 
@@ -826,61 +1239,128 @@ export class ApiProtocolClient implements ProtocolClient {
     const id = this.slugs.get(t.player) ?? String(t.player);
     const tokens = tok(t.tokens);
     const usdc = usd(t.usdc);
-    return { id: String(t.id), playerId: id, ticker: PLAYERS_BY_ID[id]?.ticker ?? id, side: t.side, venue: t.venue, usdc, tokens, price: tokens > 0 ? usdc / tokens : 0, fee: usd(t.fee), at: t.ts * 1000, mine: t.mine };
+    return {
+      id: String(t.id),
+      playerId: id,
+      ticker: PLAYERS_BY_ID[id]?.ticker ?? id,
+      side: t.side,
+      venue: t.venue,
+      usdc,
+      tokens,
+      price: tokens > 0 ? usdc / tokens : 0,
+      fee: usd(t.fee),
+      at: t.ts * 1000,
+      mine: t.mine,
+    };
   }
 
-  async getPriceHistory(id: PlayerId, range: PriceRange): Promise<PricePoint[]> {
+  async getPriceHistory(
+    id: PlayerId,
+    range: PriceRange
+  ): Promise<PricePoint[]> {
     await this.loadOracle();
-    const pts = await this.node.get<[number, number, number][]>(`/v1/view/markets/${this.engineId(id)}/history?range=${range}`).catch(rethrow);
+    const pts = await this.node
+      .get<[number, number, number][]>(
+        `/v1/view/markets/${this.engineId(id)}/history?range=${range}`
+      )
+      .catch(rethrow);
     return pts.map(([t, p, v]) => ({ t: t * 1000, p: px(p), v: usd(v) }));
   }
 
-  private async oracleResults(limit = 20): Promise<OracleResult[]> {
-    return fetch(`${this.oracle}/v1/rounds?limit=${limit}`)
+  /** Settled rounds change once a round, but every player read asks: shared for 10 s (in flight too). */
+  private resultsCache = new Map<
+    number,
+    { at: number; p: Promise<OracleResult[]> }
+  >();
+  private oracleResults(limit = 20): Promise<OracleResult[]> {
+    const hit = this.resultsCache.get(limit);
+    if (hit && Date.now() - hit.at < 10_000) return hit.p;
+    const p = fetch(`${this.oracle}/v1/rounds?limit=${limit}`)
       .then((x) => x.json() as Promise<OracleResult[]>)
       .catch(() => []);
+    this.resultsCache.set(limit, { at: Date.now(), p });
+    return p;
   }
 
   async getRound(): Promise<RoundState> {
     await this.base();
-    const [r, user] = await Promise.all([this.loadRound().catch(rethrow), this.loadUser().catch(() => null)]);
+    const [r, user] = await Promise.all([
+      this.loadRound().catch(rethrow),
+      this.loadUser().catch(() => null),
+    ]);
     const me = this.me();
     const snapshotTaken = r.phase !== "open";
     let players: RoundState["my"]["players"] = [];
     if (me && user) {
       if (snapshotTaken) {
-        const snap = await this.node.get<{ players: { player: number; circulating: number; mine: number }[] } | null>(`/v1/view/rounds/${r.round}/snapshot?user=${me}`).catch(() => null);
+        const snap = await this.node
+          .get<{
+            players: { player: number; circulating: number; mine: number }[];
+          } | null>(`/v1/view/rounds/${r.round}/snapshot?user=${me}`)
+          .catch(() => null);
         players = (snap?.players ?? [])
           .filter((p) => p.mine > 0 && this.slugs.has(p.player))
           .map((p) => {
             const id = this.slugs.get(p.player)!;
             const share = p.circulating > 0 ? p.mine / p.circulating : 0;
-            return { playerId: id, ticker: PLAYERS_BY_ID[id]!.ticker, name: PLAYERS_BY_ID[id]!.name, tokens: tok(p.mine), eligibleShare: share, playing: r.scores.some((s) => s.playerId === id && s.playing), provisionalUsd: (r.payouts[id] ?? 0) * share };
+            return {
+              playerId: id,
+              ticker: PLAYERS_BY_ID[id]!.ticker,
+              name: PLAYERS_BY_ID[id]!.name,
+              tokens: tok(p.mine),
+              eligibleShare: share,
+              playing: r.scores.some((s) => s.playerId === id && s.playing),
+              provisionalUsd: (r.payouts[id] ?? 0) * share,
+            };
           });
       } else {
         players = user.positions
-          .filter((p) => this.markets.get(p.player)?.state === "bonded" && this.slugs.has(p.player))
+          .filter(
+            (p) =>
+              this.markets.get(p.player)?.state === "bonded" &&
+              this.slugs.has(p.player)
+          )
           .map((p) => {
             const id = this.slugs.get(p.player)!;
             const m = this.markets.get(p.player)!;
-            const lpTokens = user.lps.filter((l) => l.player === p.player).reduce((a, l) => a + l.tokens, 0);
+            const lpTokens = user.lps
+              .filter((l) => l.player === p.player)
+              .reduce((a, l) => a + l.tokens, 0);
             const mine = p.amount + p.locked + lpTokens;
             const supply = Math.max(1, m.minted - m.protocolTokens);
             const share = mine / supply;
-            return { playerId: id, ticker: PLAYERS_BY_ID[id]!.ticker, name: PLAYERS_BY_ID[id]!.name, tokens: tok(mine), eligibleShare: share, playing: r.scores.some((s) => s.playerId === id && s.playing), provisionalUsd: (r.payouts[id] ?? 0) * share };
+            return {
+              playerId: id,
+              ticker: PLAYERS_BY_ID[id]!.ticker,
+              name: PLAYERS_BY_ID[id]!.name,
+              tokens: tok(mine),
+              eligibleShare: share,
+              playing: r.scores.some((s) => s.playerId === id && s.playing),
+              provisionalUsd: (r.payouts[id] ?? 0) * share,
+            };
           })
           .filter((p) => p.tokens > 0);
       }
       players.sort((a, b) => b.provisionalUsd - a.provisionalUsd);
     }
     const mine = new Set(players.map((p) => p.playerId));
-    const boards = r.boards.map((b) => ({ ...b, rows: b.rows.map((x) => ({ ...x, mine: mine.has(x.playerId) })), others: b.others.map((x) => ({ ...x, mine: mine.has(x.playerId) })) }));
+    const boards = r.boards.map((b) => ({
+      ...b,
+      rows: b.rows.map((x) => ({ ...x, mine: mine.has(x.playerId) })),
+      others: b.others.map((x) => ({ ...x, mine: mine.has(x.playerId) })),
+    }));
     const { payouts: _p, ...rest } = r;
     void _p;
     return {
       ...rest,
       boards,
-      my: { signedIn: !!me, snapshotTaken, players, totalTokens: players.reduce((a, x) => a + x.tokens, 0), provisionalUsd: players.reduce((a, x) => a + x.provisionalUsd, 0) },
+      my: {
+        signedIn: !!me,
+        snapshotTaken,
+        players,
+        totalTokens: players.reduce((a, x) => a + x.tokens, 0),
+        provisionalUsd: players.reduce((a, x) => a + x.provisionalUsd, 0),
+      },
     };
   }
 
@@ -889,11 +1369,23 @@ export class ApiProtocolClient implements ProtocolClient {
     const me = this.me();
     const [res, mineRows] = await Promise.all([
       this.oracleResults(limit),
-      me ? this.node.get<{ round: number; mine: { player: number; amount: number }[] }[]>(`/v1/view/results?limit=${limit}&user=${me}`).catch(() => []) : Promise.resolve([]),
+      me
+        ? this.node
+            .get<
+              { round: number; mine: { player: number; amount: number }[] }[]
+            >(`/v1/view/results?limit=${limit}&user=${me}`)
+            .catch(() => [])
+        : Promise.resolve([]),
     ]);
     const byRound = new Map(mineRows.map((r) => [r.round, r.mine]));
     return res.slice(0, limit).map((r) => {
-      const mine = (byRound.get(r.round) ?? []).filter((x) => this.slugs.has(x.player)).map((x) => ({ playerId: this.slugs.get(x.player)!, ticker: PLAYERS_BY_ID[this.slugs.get(x.player)!]!.ticker, usd: usd(x.amount) }));
+      const mine = (byRound.get(r.round) ?? [])
+        .filter((x) => this.slugs.has(x.player))
+        .map((x) => ({
+          playerId: this.slugs.get(x.player)!,
+          ticker: PLAYERS_BY_ID[this.slugs.get(x.player)!]!.ticker,
+          usd: usd(x.amount),
+        }));
       const held = new Set(mine.map((x) => x.playerId));
       return {
         round: r.round,
@@ -903,14 +1395,22 @@ export class ApiProtocolClient implements ProtocolClient {
         pool: r.pool,
         bps: r.bps,
         effectiveRate: r.effectiveRate,
-        boards: r.boards.map((b) => ({ ...b, rows: b.rows.map((x) => ({ ...x, mine: held.has(x.playerId) })), others: b.others.map((x) => ({ ...x, mine: held.has(x.playerId) })) })),
+        boards: r.boards.map((b) => ({
+          ...b,
+          rows: b.rows.map((x) => ({ ...x, mine: held.has(x.playerId) })),
+          others: b.others.map((x) => ({ ...x, mine: held.has(x.playerId) })),
+        })),
         myDividends: mine.reduce((a, x) => a + x.usd, 0),
         myRows: mine,
       };
     });
   }
 
-  private positionOf(u: UserView, id: PlayerId, n: number): PositionView | null {
+  private positionOf(
+    u: UserView,
+    id: PlayerId,
+    n: number
+  ): PositionView | null {
     const p = u.positions.find((x) => x.player === n);
     if (!p || p.amount + p.locked <= 0) return null;
     const pr = PLAYERS_BY_ID[id]!;
@@ -937,7 +1437,8 @@ export class ApiProtocolClient implements ProtocolClient {
       holdAgeDays: age,
       sellTaxNow: tax,
       // Estimate: tax and the LP fee off the marked value (the sell ticket shows the exact quote).
-      realisableUsd: value * (1 - tax - (trading ? PROTOCOL_CONFIG.pool.lpFeeRate : 0)),
+      realisableUsd:
+        value * (1 - tax - (trading ? PROTOCOL_CONFIG.pool.lpFeeRate : 0)),
       curvePurchased: tok(p.capBought),
       snapshotTokens: null,
       countsNextKickoff: trading,
@@ -952,7 +1453,10 @@ export class ApiProtocolClient implements ProtocolClient {
     const price = px(m?.px);
     const value = ls.reduce((a, l) => a + usd(l.value), 0);
     const deposited = ls.reduce((a, l) => a + usd(l.deposited), 0);
-    const fees = ls.reduce((a, l) => a + usd(l.feeUsdc) + tok(l.feeTokens) * price, 0);
+    const fees = ls.reduce(
+      (a, l) => a + usd(l.feeUsdc) + tok(l.feeTokens) * price,
+      0
+    );
     const entry = ls[0]!.entryPx ? px(ls[0]!.entryPx) : price;
     const ratio = entry > 0 ? price / entry : 1;
     return {
@@ -974,14 +1478,31 @@ export class ApiProtocolClient implements ProtocolClient {
   }
 
   private claimableOf(u: UserView): ClaimableView {
-    const rows = u.claims.filter((c) => this.slugs.has(c.player)).map((c) => ({ roundId: c.round, playerId: this.slugs.get(c.player)!, usd: usd(c.amount), ticker: PLAYERS_BY_ID[this.slugs.get(c.player)!]!.ticker }));
+    const rows = u.claims
+      .filter((c) => this.slugs.has(c.player))
+      .map((c) => ({
+        roundId: c.round,
+        playerId: this.slugs.get(c.player)!,
+        usd: usd(c.amount),
+        ticker: PLAYERS_BY_ID[this.slugs.get(c.player)!]!.ticker,
+      }));
     const latestPx = new Map<string, number>();
-    for (const c of u.claims) if (c.electionPx && this.slugs.has(c.player)) latestPx.set(this.slugs.get(c.player)!, px(c.electionPx));
+    for (const c of u.claims)
+      if (c.electionPx && this.slugs.has(c.player))
+        latestPx.set(this.slugs.get(c.player)!, px(c.electionPx));
     const market = (id: string) => {
       const m = this.markets.get(this.ids.get(id) ?? -1);
-      return { price: latestPx.get(id) ?? px(m?.px), reserveLeft: tok(m?.reserveLeft) };
+      return {
+        price: latestPx.get(id) ?? px(m?.px),
+        reserveLeft: tok(m?.reserveLeft),
+      };
     };
-    return { totalUsd: rows.reduce((a, r) => a + r.usd, 0), rows, usdc: quoteClaim(rows, "usdc", market), tokens: quoteClaim(rows, "tokens", market) };
+    return {
+      totalUsd: rows.reduce((a, r) => a + r.usd, 0),
+      rows,
+      usdc: quoteClaim(rows, "usdc", market),
+      tokens: quoteClaim(rows, "tokens", market),
+    };
   }
 
   async getPortfolio(): Promise<Portfolio | null> {
@@ -994,11 +1515,17 @@ export class ApiProtocolClient implements ProtocolClient {
       .map((p) => this.positionOf(u, this.slugs.get(p.player)!, p.player))
       .filter((x): x is PositionView => !!x)
       .sort((a, b) => b.value - a.value);
-    const lpIds = [...new Set(u.lps.map((l) => l.player))].filter((n) => this.slugs.has(n));
-    const lp = lpIds.map((n) => this.lpOf(u, this.slugs.get(n)!, n)).filter((x): x is LpPositionView => !!x);
+    const lpIds = [...new Set(u.lps.map((l) => l.player))].filter((n) =>
+      this.slugs.has(n)
+    );
+    const lp = lpIds
+      .map((n) => this.lpOf(u, this.slugs.get(n)!, n))
+      .filter((x): x is LpPositionView => !!x);
     const positionsValue = positions.reduce((a, p) => a + p.value, 0);
     const lpValue = lp.reduce((a, p) => a + p.valueUsd, 0);
-    const unrealized = positions.reduce((a, p) => a + p.pnl, 0) + lp.reduce((a, p) => a + p.pnl, 0);
+    const unrealized =
+      positions.reduce((a, p) => a + p.pnl, 0) +
+      lp.reduce((a, p) => a + p.pnl, 0);
     const realizedPnl = usd(u.realized);
     const points = emptyPoints();
     // One command can log several rows for the same player (claim-all across rounds), and the node's id is
@@ -1010,19 +1537,41 @@ export class ApiProtocolClient implements ProtocolClient {
       const rowId = dup ? `${a.id}-${dup}` : a.id;
       const id = a.player != null ? this.slugs.get(a.player) : undefined;
       const kind = a.kind as ActivityKind;
-      if (kind === "buy" && a.detail.startsWith("Launch")) points.launch += Math.abs(usd(a.usdc));
-      if (kind === "buy" || kind === "sell" || kind === "order-fill") points.volume += Math.abs(usd(a.usdc));
+      if (kind === "buy" && a.detail.startsWith("Launch"))
+        points.launch += Math.abs(usd(a.usdc));
+      if (kind === "buy" || kind === "sell" || kind === "order-fill")
+        points.volume += Math.abs(usd(a.usdc));
       if (kind === "lp-add") points.liquidity += Math.abs(usd(a.usdc));
       if (kind === "dividend") points.dividends += usd(a.usdc);
-      return { id: rowId, at: a.ts * 1000, kind, playerId: id, ticker: id ? PLAYERS_BY_ID[id]?.ticker : undefined, usdc: Math.abs(usd(a.usdc)), tokens: a.tokens ? Math.abs(tok(a.tokens)) : undefined, detail: a.detail };
+      return {
+        id: rowId,
+        at: a.ts * 1000,
+        kind,
+        playerId: id,
+        ticker: id ? PLAYERS_BY_ID[id]?.ticker : undefined,
+        usdc: Math.abs(usd(a.usdc)),
+        tokens: a.tokens ? Math.abs(tok(a.tokens)) : undefined,
+        detail: a.detail,
+      };
     });
     points.fees = usd(u.fees);
     const orders: LimitOrder[] = u.orders
       .filter((o) => this.slugs.has(o.player))
       .map((o) => {
         const id = this.slugs.get(o.player)!;
-        const placed = u.activity.find((a) => a.kind === "order" && a.player === o.player);
-        return { id: String(o.id), playerId: id, ticker: PLAYERS_BY_ID[id]!.ticker, side: o.side, price: px(o.px), usdc: o.side === "buy" ? usd(o.remaining) : 0, tokens: o.side === "sell" ? tok(o.remaining) : 0, createdAt: (placed?.ts ?? 0) * 1000 };
+        const placed = u.activity.find(
+          (a) => a.kind === "order" && a.player === o.player
+        );
+        return {
+          id: String(o.id),
+          playerId: id,
+          ticker: PLAYERS_BY_ID[id]!.ticker,
+          side: o.side,
+          price: px(o.px),
+          usdc: o.side === "buy" ? usd(o.remaining) : 0,
+          tokens: o.side === "sell" ? tok(o.remaining) : 0,
+          createdAt: (placed?.ts ?? 0) * 1000,
+        };
       });
     const cash = usd(u.free);
     return {
@@ -1030,7 +1579,8 @@ export class ApiProtocolClient implements ProtocolClient {
       usdc: cash,
       positionsValue,
       lpValue,
-      totalValue: cash + usd(u.locked) + usd(u.inOrders) + positionsValue + lpValue,
+      totalValue:
+        cash + usd(u.locked) + usd(u.inOrders) + positionsValue + lpValue,
       pnl: unrealized + realizedPnl,
       realizedPnl,
       dividendsEarned: usd(u.dividends),
@@ -1047,18 +1597,33 @@ export class ApiProtocolClient implements ProtocolClient {
   async getValueHistory(range: ValueRange): Promise<ValuePoint[]> {
     const me = this.me();
     if (!me) return [];
-    const pts = await this.node.get<[number, number, number][]>(`/v1/view/users/${me}/value?range=${range}`).catch(rethrow);
-    return pts.map(([t, v, p]) => ({ t: t * 1000, value: usd(v), pnl: usd(p) }));
+    const pts = await this.node
+      .get<[number, number, number][]>(
+        `/v1/view/users/${me}/value?range=${range}`
+      )
+      .catch(rethrow);
+    return pts.map(([t, v, p]) => ({
+      t: t * 1000,
+      value: usd(v),
+      pnl: usd(p),
+    }));
   }
 
   async getProtocolStats(): Promise<ProtocolStats> {
     await this.base();
-    const [st, r, results] = await Promise.all([this.node.get<any>("/v1/view/stats").catch(rethrow), this.lastRound ? Promise.resolve(this.lastRound) : this.loadRound(), this.oracleResults(40)]);
+    const [st, r, results] = await Promise.all([
+      this.node.get<any>("/v1/view/stats").catch(rethrow),
+      this.lastRound ? Promise.resolve(this.lastRound) : this.loadRound(),
+      this.oracleResults(40),
+    ]);
     const reg = PLAYERS.map((p) => this.statusOf(p.id));
     const bonded = reg.filter((s) => s === "trading").length;
     const vault = usd(st.vault);
     const tvl = bonded * 17_500 + vault;
-    const avgPay = results.length ? results.slice(0, 8).reduce((a, x) => a + x.pool, 0) / Math.min(8, results.length) : 0;
+    const avgPay = results.length
+      ? results.slice(0, 8).reduce((a, x) => a + x.pool, 0) /
+        Math.min(8, results.length)
+      : 0;
     return {
       tvl,
       vault,
@@ -1074,22 +1639,57 @@ export class ApiProtocolClient implements ProtocolClient {
     };
   }
 
-  async getRecentTrades(id: PlayerId | null, limit: number): Promise<TradeRecord[]> {
+  async getRecentTrades(
+    id: PlayerId | null,
+    limit: number
+  ): Promise<TradeRecord[]> {
     await this.loadOracle();
     const me = this.me();
     const q = `limit=${limit}${id ? `&player=${this.engineId(id)}` : ""}${me ? `&user=${me}` : ""}`;
-    const rows = await this.node.get<TradeRow[]>(`/v1/view/trades?${q}`).catch(rethrow);
-    return rows.filter((t) => this.slugs.has(t.player)).map((t) => this.tradeOf(t));
+    const rows = await this.node
+      .get<TradeRow[]>(`/v1/view/trades?${q}`)
+      .catch(rethrow);
+    return rows
+      .filter((t) => this.slugs.has(t.player))
+      .map((t) => this.tradeOf(t));
   }
 
   // ------------------------------------------------------------ quotes
 
   private async rawQuote(body: Record<string, unknown>): Promise<QuoteOut> {
-    return this.node.post<QuoteOut>("/v1/quote", { ...body, user: this.me() ?? undefined });
+    return this.node.post<QuoteOut>("/v1/quote", {
+      ...body,
+      user: this.me() ?? undefined,
+    });
   }
 
-  private emptyQuote(side: "buy" | "sell", venue: "curve" | "pool", id: PlayerId, error?: { code: string; message: string }): Quote {
-    return { ok: false, error, side, venue, playerId: id, usdc: 0, tokens: 0, avgPrice: 0, spotBefore: 0, spotAfter: 0, priceImpact: 0, fees: [], totalFees: 0, receive: 0, refund: 0, bonds: false, cap: null, holdAgeDays: null, warnings: [] };
+  private emptyQuote(
+    side: "buy" | "sell",
+    venue: "curve" | "pool",
+    id: PlayerId,
+    error?: { code: string; message: string }
+  ): Quote {
+    return {
+      ok: false,
+      error,
+      side,
+      venue,
+      playerId: id,
+      usdc: 0,
+      tokens: 0,
+      avgPrice: 0,
+      spotBefore: 0,
+      spotAfter: 0,
+      priceImpact: 0,
+      fees: [],
+      totalFees: 0,
+      receive: 0,
+      refund: 0,
+      bonds: false,
+      cap: null,
+      holdAgeDays: null,
+      warnings: [],
+    };
   }
 
   private quoteKey(side: "buy" | "sell", id: PlayerId, input: unknown): string {
@@ -1099,39 +1699,73 @@ export class ApiProtocolClient implements ProtocolClient {
   /** The quote the screen showed for exactly this order, if recent: trading on it saves a round trip. */
   private recentQuote(key: string): Quote | null {
     const hit = this.quotes.get(key);
-    return hit && hit.q.ok && Date.now() - hit.at < QUOTE_REUSE_MS ? hit.q : null;
+    return hit && hit.q.ok && Date.now() - hit.at < QUOTE_REUSE_MS
+      ? hit.q
+      : null;
   }
 
   private remember(key: string, q: Quote): Quote {
     this.quotes.set(key, { at: Date.now(), q });
-    if (this.quotes.size > 32) this.quotes.delete(this.quotes.keys().next().value!);
+    if (this.quotes.size > 32)
+      this.quotes.delete(this.quotes.keys().next().value!);
     return q;
   }
 
   async quoteBuy(id: PlayerId, usdc: number): Promise<Quote> {
-    return this.remember(this.quoteKey("buy", id, usdc), await this.computeQuoteBuy(id, usdc));
+    return this.remember(
+      this.quoteKey("buy", id, usdc),
+      await this.computeQuoteBuy(id, usdc)
+    );
   }
 
-  async quoteSell(id: PlayerId, input: { usdc: number } | { tokens: number }): Promise<Quote> {
-    return this.remember(this.quoteKey("sell", id, input), await this.computeQuoteSell(id, input));
+  async quoteSell(
+    id: PlayerId,
+    input: { usdc: number } | { tokens: number }
+  ): Promise<Quote> {
+    return this.remember(
+      this.quoteKey("sell", id, input),
+      await this.computeQuoteSell(id, input)
+    );
   }
 
   private async computeQuoteBuy(id: PlayerId, usdc: number): Promise<Quote> {
     await this.base();
     const status = this.statusOf(id);
     const pr = PLAYERS_BY_ID[id]!;
-    if (status === "scheduled") return this.emptyQuote("buy", "curve", id, { code: "NOT_LAUNCHED", message: "This player hasn't launched yet." });
+    if (status === "scheduled")
+      return this.emptyQuote("buy", "curve", id, {
+        code: "NOT_LAUNCHED",
+        message: "This player hasn't launched yet.",
+      });
     const n = this.engineId(id);
     const venue = status === "launching" ? "curve" : "pool";
-    const q = await this.rawQuote({ kind: "buy", player: n, usdc: Math.floor(usdc * M) }).catch(rethrow);
+    const q = await this.rawQuote({
+      kind: "buy",
+      player: n,
+      usdc: Math.floor(usdc * M),
+    }).catch(rethrow);
     const m = this.markets.get(n)!;
     const purchased = tok(q.capBought);
-    const cap = venue === "curve" ? quoteCurveBuy({ sold: tok(m.sold), raised: usd(m.raised) }, usdc, purchased).cap : null;
+    const cap =
+      venue === "curve"
+        ? quoteCurveBuy(
+            { sold: tok(m.sold), raised: usd(m.raised) },
+            usdc,
+            purchased
+          ).cap
+        : null;
     if (!q.ok) {
       const e = engineError(q.error, { ticker: pr.ticker });
       let message = e.message;
-      if (cap && (q.error === "AccountLimit" || q.error === "PurchaseLimit")) message = cap.maxTokensNow > 1 ? `Launch limit: 240,000 tokens per account. You can buy ${fmtTok(cap.maxTokensNow)} more (up to ${fmtUsd(cap.maxUsdcNow)}).` : "You've reached the 240,000-token launch limit for this player.";
-      return { ...this.emptyQuote("buy", venue, id, { code: e.code, message }), cap };
+      if (cap && (q.error === "AccountLimit" || q.error === "PurchaseLimit"))
+        message =
+          cap.maxTokensNow > 1
+            ? `Launch limit: 240,000 tokens per account. You can buy ${fmtTok(cap.maxTokensNow)} more (up to ${fmtUsd(cap.maxUsdcNow)}).`
+            : "You've reached the 240,000-token launch limit for this player.";
+      return {
+        ...this.emptyQuote("buy", venue, id, { code: e.code, message }),
+        cap,
+      };
     }
     const o = q.outcome.Bought ?? q.outcome.Traded;
     const tokens = tok(o.tokens);
@@ -1140,16 +1774,40 @@ export class ApiProtocolClient implements ProtocolClient {
     const before = px(q.pxBefore);
     const after = px(q.pxAfter);
     const warnings: string[] = [];
-    if (q.graduated) warnings.push("This buy completes the launch: the player bonds and the rest of your order buys from the new pool.");
+    if (q.graduated)
+      warnings.push(
+        "This buy completes the launch: the player bonds and the rest of your order buys from the new pool."
+      );
     const impact = before > 0 ? after / before - 1 : 0;
-    if (venue === "pool" && impact > 0.03) warnings.push(`High price impact: ${(impact * 100).toFixed(1)}%.`);
-    if (venue === "pool" && this.lastRound && this.lastRound.phase !== "open") warnings.push("Kickoff has passed: tokens bought now count from the next round.");
+    if (venue === "pool" && impact > 0.03)
+      warnings.push(`High price impact: ${(impact * 100).toFixed(1)}%.`);
+    if (venue === "pool" && this.lastRound && this.lastRound.phase !== "open")
+      warnings.push(
+        "Kickoff has passed: tokens bought now count from the next round."
+      );
     const fees =
       venue === "curve"
-        ? [{ label: "Launch fee", rate: PROTOCOL_CONFIG.curve.feeRate, usd: fee, to: "Treasury" }]
+        ? [
+            {
+              label: "Launch fee",
+              rate: PROTOCOL_CONFIG.curve.feeRate,
+              usd: fee,
+              to: "Treasury",
+            },
+          ]
         : [
-            { label: "Buy fee", rate: PROTOCOL_CONFIG.pool.buyFeeRate, usd: fee, to: "Treasury" },
-            { label: "LP fee", rate: PROTOCOL_CONFIG.pool.lpFeeRate, usd: (spent - fee) * PROTOCOL_CONFIG.pool.lpFeeRate, to: "Liquidity providers" },
+            {
+              label: "Buy fee",
+              rate: PROTOCOL_CONFIG.pool.buyFeeRate,
+              usd: fee,
+              to: "Treasury",
+            },
+            {
+              label: "LP fee",
+              rate: PROTOCOL_CONFIG.pool.lpFeeRate,
+              usd: (spent - fee) * PROTOCOL_CONFIG.pool.lpFeeRate,
+              to: "Liquidity providers",
+            },
           ];
     let quote: Quote = {
       ok: true,
@@ -1172,36 +1830,65 @@ export class ApiProtocolClient implements ProtocolClient {
       warnings,
     };
     const u = this.user;
-    if (u && this.session && spent > usd(u.free) + 1e-9) quote = { ...quote, ok: false, error: { code: "INSUFFICIENT_USDC", message: `Not enough USDC. Balance ${fmtUsd(usd(u.free))}.` } };
+    if (u && this.session && spent > usd(u.free) + 1e-9)
+      quote = {
+        ...quote,
+        ok: false,
+        error: {
+          code: "INSUFFICIENT_USDC",
+          message: `Not enough USDC. Balance ${fmtUsd(usd(u.free))}.`,
+        },
+      };
     return quote;
   }
 
-  private async computeQuoteSell(id: PlayerId, input: { usdc: number } | { tokens: number }): Promise<Quote> {
+  private async computeQuoteSell(
+    id: PlayerId,
+    input: { usdc: number } | { tokens: number }
+  ): Promise<Quote> {
     await this.base();
     const status = this.statusOf(id);
     const pr = PLAYERS_BY_ID[id]!;
-    if (status === "scheduled") return this.emptyQuote("sell", "curve", id, { code: "NOT_LAUNCHED", message: "This player hasn't launched yet." });
+    if (status === "scheduled")
+      return this.emptyQuote("sell", "curve", id, {
+        code: "NOT_LAUNCHED",
+        message: "This player hasn't launched yet.",
+      });
     const n = this.engineId(id);
     const venue = status === "launching" ? "curve" : "pool";
     const body: Record<string, unknown> = { kind: "sell", player: n };
-    if ("tokens" in input) body.tokens = venue === "curve" ? Math.floor(input.tokens * 1000) * 1000 : Math.floor(input.tokens * M);
+    if ("tokens" in input)
+      body.tokens =
+        venue === "curve"
+          ? Math.floor(input.tokens * 1000) * 1000
+          : Math.floor(input.tokens * M);
     else body.usdc = Math.ceil(input.usdc * M);
     const q = await this.rawQuote(body).catch(rethrow);
     const age = q.entryTs ? holdAgeDays(q.entryTs * 1000, Date.now()) : 0;
     const held = tok(q.held);
-    if (!q.ok) return this.emptyQuote("sell", venue, id, { code: engineError(q.error).code, message: engineError(q.error, { ticker: pr.ticker }).message });
+    if (!q.ok)
+      return this.emptyQuote("sell", venue, id, {
+        code: engineError(q.error).code,
+        message: engineError(q.error, { ticker: pr.ticker }).message,
+      });
     const tokensIn = tok(q.tokensIn ?? 0);
-    if (this.session && tokensIn > held + 1e-9) return this.emptyQuote("sell", venue, id, { code: "INSUFFICIENT_TOKENS", message: `You hold ${fmtTok(held)} $${pr.ticker}.` });
+    if (this.session && tokensIn > held + 1e-9)
+      return this.emptyQuote("sell", venue, id, {
+        code: "INSUFFICIENT_TOKENS",
+        message: `You hold ${fmtTok(held)} $${pr.ticker}.`,
+      });
     const o = q.outcome.Sold ?? q.outcome.Traded;
     const net = venue === "curve" ? usd(o.usdc_out) : usd(o.usdc);
     const fee = venue === "curve" ? usd(o.fee) : usd(o.tax);
     const gross = net + fee;
     const before = px(q.pxBefore);
     const after = px(q.pxAfter);
-    const rate = venue === "curve" ? PROTOCOL_CONFIG.curve.feeRate : sellTaxRate(age);
+    const rate =
+      venue === "curve" ? PROTOCOL_CONFIG.curve.feeRate : sellTaxRate(age);
     const warnings: string[] = [];
     const impact = before > 0 ? 1 - after / before : 0;
-    if (venue === "pool" && impact > 0.03) warnings.push(`High price impact: ${(impact * 100).toFixed(1)}%.`);
+    if (venue === "pool" && impact > 0.03)
+      warnings.push(`High price impact: ${(impact * 100).toFixed(1)}%.`);
     return {
       ok: true,
       side: "sell",
@@ -1215,12 +1902,30 @@ export class ApiProtocolClient implements ProtocolClient {
       priceImpact: Math.max(0, impact),
       fees:
         venue === "curve"
-          ? [{ label: "Launch fee", rate, usd: fee, to: "90% vault · 10% treasury" }]
+          ? [
+              {
+                label: "Launch fee",
+                rate,
+                usd: fee,
+                to: "90% vault · 10% treasury",
+              },
+            ]
           : [
-              { label: `Sell tax (${age.toFixed(0)}-day hold)`, rate, usd: fee, to: "90% vault · 10% treasury" },
-              { label: "LP fee", rate: PROTOCOL_CONFIG.pool.lpFeeRate, usd: gross * PROTOCOL_CONFIG.pool.lpFeeRate, to: "Liquidity providers" },
+              {
+                label: `Sell tax (${age.toFixed(0)}-day hold)`,
+                rate,
+                usd: fee,
+                to: "90% vault · 10% treasury",
+              },
+              {
+                label: "LP fee",
+                rate: PROTOCOL_CONFIG.pool.lpFeeRate,
+                usd: gross * PROTOCOL_CONFIG.pool.lpFeeRate,
+                to: "Liquidity providers",
+              },
             ],
-      totalFees: fee + (venue === "pool" ? gross * PROTOCOL_CONFIG.pool.lpFeeRate : 0),
+      totalFees:
+        fee + (venue === "pool" ? gross * PROTOCOL_CONFIG.pool.lpFeeRate : 0),
       receive: net,
       refund: 0,
       bonds: false,
@@ -1230,16 +1935,57 @@ export class ApiProtocolClient implements ProtocolClient {
     };
   }
 
-  async quoteLiquidity(id: PlayerId, usdc: number, mode: "pair" | "zap"): Promise<LiquidityQuote> {
+  async quoteLiquidity(
+    id: PlayerId,
+    usdc: number,
+    mode: "pair" | "zap"
+  ): Promise<LiquidityQuote> {
     await this.base();
-    const empty: LiquidityQuote = { ok: false, mode, usdc, tokens: 0, sharesMinted: 0, poolShareAfter: 0, swapFees: 0, leftoverUsdc: 0, leftoverTokens: 0, lpTokens: 0 };
-    if (this.statusOf(id) !== "trading") return { ...empty, error: { code: "NOT_TRADING", message: "Liquidity opens once the player bonds." } };
+    const empty: LiquidityQuote = {
+      ok: false,
+      mode,
+      usdc,
+      tokens: 0,
+      sharesMinted: 0,
+      poolShareAfter: 0,
+      swapFees: 0,
+      leftoverUsdc: 0,
+      leftoverTokens: 0,
+      lpTokens: 0,
+    };
+    if (this.statusOf(id) !== "trading")
+      return {
+        ...empty,
+        error: {
+          code: "NOT_TRADING",
+          message: "Liquidity opens once the player bonds.",
+        },
+      };
     const pr = PLAYERS_BY_ID[id]!;
-    const q = await this.rawQuote({ kind: mode === "pair" ? "add" : "zap", player: this.engineId(id), usdc: Math.floor(usdc * M) }).catch(rethrow);
+    const q = await this.rawQuote({
+      kind: mode === "pair" ? "add" : "zap",
+      player: this.engineId(id),
+      usdc: Math.floor(usdc * M),
+    }).catch(rethrow);
     const need = tok(q.needTokens);
     const held = tok(q.held);
-    if (mode === "pair" && need > held + 1e-9) return { ...empty, tokens: need, error: { code: "INSUFFICIENT_TOKENS", message: `Pairing needs ${fmtTok(need)} $${pr.ticker}. You hold ${fmtTok(held)}. Use USDC only, or buy more.` } };
-    if (!q.ok) return { ...empty, error: { code: engineError(q.error).code, message: engineError(q.error, { ticker: pr.ticker }).message } };
+    if (mode === "pair" && need > held + 1e-9)
+      return {
+        ...empty,
+        tokens: need,
+        error: {
+          code: "INSUFFICIENT_TOKENS",
+          message: `Pairing needs ${fmtTok(need)} $${pr.ticker}. You hold ${fmtTok(held)}. Use USDC only, or buy more.`,
+        },
+      };
+    if (!q.ok)
+      return {
+        ...empty,
+        error: {
+          code: engineError(q.error).code,
+          message: engineError(q.error, { ticker: pr.ticker }).message,
+        },
+      };
     const o = q.outcome.Liquidity;
     const sw = q.swap?.Traded;
     const usedUsdc = usd(o.usdc) + (sw ? usd(sw.usdc) : 0);
@@ -1250,12 +1996,23 @@ export class ApiProtocolClient implements ProtocolClient {
       tokens: tok(o.tokens),
       sharesMinted: Number(o.liquidity),
       poolShareAfter: q.share ?? 0,
-      swapFees: sw ? usd(sw.fee) + usd(sw.usdc) * PROTOCOL_CONFIG.pool.lpFeeRate : 0,
+      swapFees: sw
+        ? usd(sw.fee) + usd(sw.usdc) * PROTOCOL_CONFIG.pool.lpFeeRate
+        : 0,
       leftoverUsdc: Math.max(0, usdc - usedUsdc),
       leftoverTokens: sw ? Math.max(0, tok(sw.tokens) - tok(o.tokens)) : 0,
       lpTokens: tok(o.tokens),
     };
-    if (this.user && this.session && (mode === "pair" ? usd(o.usdc) : usdc) > usd(this.user.free) + 1e-9) return { ...res, ok: false, error: { code: "INSUFFICIENT_USDC", message: "Not enough USDC." } };
+    if (
+      this.user &&
+      this.session &&
+      (mode === "pair" ? usd(o.usdc) : usdc) > usd(this.user.free) + 1e-9
+    )
+      return {
+        ...res,
+        ok: false,
+        error: { code: "INSUFFICIENT_USDC", message: "Not enough USDC." },
+      };
     return res;
   }
 
@@ -1274,14 +2031,29 @@ export class ApiProtocolClient implements ProtocolClient {
    * trip), otherwise a fresh one. If the market changed state since (it bonded, so the curve order is
    * now a pool order), quote again and retry once.
    */
-  private async tradeOnQuote<T>(key: string, quote: () => Promise<Quote>, send: (q: Quote) => Promise<T>, ticker: string): Promise<T> {
+  private async tradeOnQuote<T>(
+    key: string,
+    quote: () => Promise<Quote>,
+    send: (q: Quote) => Promise<T>,
+    ticker: string
+  ): Promise<T> {
     let q = this.recentQuote(key) ?? (await quote());
     for (let attempt = 0; ; attempt++) {
-      if (!q.ok) throw new ProtocolError((q.error?.code as ProtocolErrorCode) ?? "INVALID_AMOUNT", q.error?.message ?? "Can't trade that.");
+      if (!q.ok)
+        throw new ProtocolError(
+          (q.error?.code as ProtocolErrorCode) ?? "INVALID_AMOUNT",
+          q.error?.message ?? "Can't trade that."
+        );
       try {
         return await send(q);
       } catch (e) {
-        if (attempt === 0 && e instanceof ApiError && e.code === "WrongState") {
+        // A busy market can move past the 1% limit between the quote and the order landing: quote again and send
+        // once more, rather than handing the user an error the app can settle itself.
+        if (
+          attempt === 0 &&
+          e instanceof ApiError &&
+          (e.code === "WrongState" || e.code === "Slippage")
+        ) {
           q = await quote();
           continue;
         }
@@ -1301,7 +2073,28 @@ export class ApiProtocolClient implements ProtocolClient {
       () => this.quoteBuy(id, usdc),
       async (q) => {
         const minTokens = BigInt(Math.floor(q.tokens * (1 - SLIPPAGE) * M));
-        const r = await this.node.submit(s, (nonce) => (q.venue === "curve" ? { BuyCurve: { user: this.key(), nonce, player: n, usdcIn, minTokens } } : { Buy: { user: this.key(), nonce, player: n, usdcIn, minTokens, limitPx: 0n } }));
+        const r = await this.node.submit(s, (nonce) =>
+          q.venue === "curve"
+            ? {
+                BuyCurve: {
+                  user: this.key(),
+                  nonce,
+                  player: n,
+                  usdcIn,
+                  minTokens,
+                },
+              }
+            : {
+                Buy: {
+                  user: this.key(),
+                  nonce,
+                  player: n,
+                  usdcIn,
+                  minTokens,
+                  limitPx: 0n,
+                },
+              }
+        );
         return { q, r };
       },
       ticker
@@ -1312,10 +2105,20 @@ export class ApiProtocolClient implements ProtocolClient {
     const o = r.outcome.Bought ?? r.outcome.Traded;
     const tokens = tok(o.tokens);
     const spent = q.venue === "curve" ? usd(o.cost + o.fee) : usd(o.usdc);
-    return { ok: true, id: String(r.seq), summary: `Bought ${fmtTok(tokens)} $${ticker} for ${fmtUsd(spent)}`, tokens, usdc: spent, bonded: o.graduated ? id : undefined };
+    return {
+      ok: true,
+      id: String(r.seq),
+      summary: `Bought ${fmtTok(tokens)} $${ticker} for ${fmtUsd(spent)}`,
+      tokens,
+      usdc: spent,
+      bonded: o.graduated ? id : undefined,
+    };
   }
 
-  async sell(id: PlayerId, input: { usdc: number } | { tokens: number }): Promise<TxResult> {
+  async sell(
+    id: PlayerId,
+    input: { usdc: number } | { tokens: number }
+  ): Promise<TxResult> {
     const s = await this.needSigner();
     const t0 = performance.now();
     const n = this.engineId(id);
@@ -1324,9 +2127,33 @@ export class ApiProtocolClient implements ProtocolClient {
       this.quoteKey("sell", id, input),
       () => this.quoteSell(id, input),
       async (q) => {
-        const tokens = q.venue === "curve" ? BigInt(Math.floor(q.tokens * 1000)) * 1000n : BigInt(Math.floor(q.tokens * M));
+        const tokens =
+          q.venue === "curve"
+            ? BigInt(Math.floor(q.tokens * 1000)) * 1000n
+            : BigInt(Math.floor(q.tokens * M));
         const minUsdc = BigInt(Math.floor(q.receive * (1 - SLIPPAGE) * M));
-        const r = await this.node.submit(s, (nonce) => (q.venue === "curve" ? { SellCurve: { user: this.key(), nonce, player: n, tokens, minUsdc } } : { Sell: { user: this.key(), nonce, player: n, tokensIn: tokens, minUsdc, limitPx: 0n } }));
+        const r = await this.node.submit(s, (nonce) =>
+          q.venue === "curve"
+            ? {
+                SellCurve: {
+                  user: this.key(),
+                  nonce,
+                  player: n,
+                  tokens,
+                  minUsdc,
+                },
+              }
+            : {
+                Sell: {
+                  user: this.key(),
+                  nonce,
+                  player: n,
+                  tokensIn: tokens,
+                  minUsdc,
+                  limitPx: 0n,
+                },
+              }
+        );
         return { q, r, tokens };
       },
       ticker
@@ -1336,52 +2163,134 @@ export class ApiProtocolClient implements ProtocolClient {
     timing("sell", t0);
     const o = r.outcome.Sold ?? r.outcome.Traded;
     const got = q.venue === "curve" ? usd(o.usdc_out) : usd(o.usdc);
-    return { ok: true, id: String(r.seq), summary: `Sold ${fmtTok(tok(Number(tokens)))} $${ticker} for ${fmtUsd(got)}`, tokens: tok(Number(tokens)), usdc: got };
+    return {
+      ok: true,
+      id: String(r.seq),
+      summary: `Sold ${fmtTok(tok(Number(tokens)))} $${ticker} for ${fmtUsd(got)}`,
+      tokens: tok(Number(tokens)),
+      usdc: got,
+    };
   }
 
-  async placeLimit(id: PlayerId, side: "buy" | "sell", amount: number, price: number): Promise<TxResult> {
+  async placeLimit(
+    id: PlayerId,
+    side: "buy" | "sell",
+    amount: number,
+    price: number
+  ): Promise<TxResult> {
     const s = await this.needSigner();
     await this.base();
-    if (this.statusOf(id) !== "trading") throw new ProtocolError("NOT_TRADING", "Limit orders open once the player bonds.");
-    if (!(amount > 0) || !(price > 0)) throw new ProtocolError("INVALID_AMOUNT", "Enter an amount and a price.");
+    if (this.statusOf(id) !== "trading")
+      throw new ProtocolError(
+        "NOT_TRADING",
+        "Limit orders open once the player bonds."
+      );
+    if (!(amount > 0) || !(price > 0))
+      throw new ProtocolError("INVALID_AMOUNT", "Enter an amount and a price.");
     const n = this.engineId(id);
     const ticker = PLAYERS_BY_ID[id]!.ticker;
     const pxv = BigInt(Math.round(price * PX));
     const amt = BigInt(Math.floor(amount * M));
-    const r = await this.node.submit(s, (nonce) => ({ PlaceOrder: { user: this.key(), nonce, player: n, side: side === "buy" ? "bid" : "ask", px: pxv, amount: amt, postOnly: false } })).catch((e) => rethrow(e, { ticker }));
+    const r = await this.node
+      .submit(s, (nonce) => ({
+        PlaceOrder: {
+          user: this.key(),
+          nonce,
+          player: n,
+          side: side === "buy" ? "bid" : "ask",
+          px: pxv,
+          amount: amt,
+          postOnly: false,
+        },
+      }))
+      .catch((e) => rethrow(e, { ticker }));
     this.done(r.seq);
     const o = r.outcome.Traded;
-    const filled = o && o.tokens > 0 ? ` · ${fmtTok(tok(o.tokens))} filled now` : "";
-    const what = side === "buy" ? `${fmtUsd(amount)} of $${ticker}` : `${fmtTok(amount)} $${ticker}`;
-    return { ok: true, id: String(o?.order ?? r.seq), summary: `Limit ${side} placed: ${what} at $${price.toFixed(5)}${filled}` };
+    const filled =
+      o && o.tokens > 0 ? ` · ${fmtTok(tok(o.tokens))} filled now` : "";
+    const what =
+      side === "buy"
+        ? `${fmtUsd(amount)} of $${ticker}`
+        : `${fmtTok(amount)} $${ticker}`;
+    return {
+      ok: true,
+      id: String(o?.order ?? r.seq),
+      summary: `Limit ${side} placed: ${what} at $${price.toFixed(5)}${filled}`,
+    };
   }
 
   async cancelOrder(orderId: string): Promise<TxResult> {
     const s = await this.needSigner();
-    const r = await this.node.submit(s, (nonce) => ({ CancelOrder: { user: this.key(), nonce, order: BigInt(orderId) } })).catch((e) => rethrow(e));
+    const r = await this.node
+      .submit(s, (nonce) => ({
+        CancelOrder: { user: this.key(), nonce, order: BigInt(orderId) },
+      }))
+      .catch((e) => rethrow(e));
     this.done(r.seq);
-    return { ok: true, id: String(r.seq), summary: "Order cancelled. Funds are back in your balance." };
+    return {
+      ok: true,
+      id: String(r.seq),
+      summary: "Order cancelled. Funds are back in your balance.",
+    };
   }
 
-  async addLiquidity(id: PlayerId, usdc: number, mode: "pair" | "zap"): Promise<TxResult> {
+  async addLiquidity(
+    id: PlayerId,
+    usdc: number,
+    mode: "pair" | "zap"
+  ): Promise<TxResult> {
     const s = await this.needSigner();
     const q = await this.quoteLiquidity(id, usdc, mode);
-    if (!q.ok) throw new ProtocolError((q.error?.code as ProtocolErrorCode) ?? "INVALID_AMOUNT", q.error?.message ?? "Can't add that.");
+    if (!q.ok)
+      throw new ProtocolError(
+        (q.error?.code as ProtocolErrorCode) ?? "INVALID_AMOUNT",
+        q.error?.message ?? "Can't add that."
+      );
     const n = this.engineId(id);
     const ticker = PLAYERS_BY_ID[id]!.ticker;
     let maxUsdc = BigInt(Math.floor(usdc * M));
     let maxTokens = BigInt(Math.ceil(q.tokens * 1.02 * M));
     if (mode === "zap") {
       const half = maxUsdc / 2n;
-      const b = await this.node.submit(s, (nonce) => ({ Buy: { user: this.key(), nonce, player: n, usdcIn: half, minTokens: BigInt(Math.floor(q.tokens * (1 - SLIPPAGE) * M)), limitPx: 0n } })).catch((e) => rethrow(e, { ticker }));
+      const b = await this.node
+        .submit(s, (nonce) => ({
+          Buy: {
+            user: this.key(),
+            nonce,
+            player: n,
+            usdcIn: half,
+            minTokens: BigInt(Math.floor(q.tokens * (1 - SLIPPAGE) * M)),
+            limitPx: 0n,
+          },
+        }))
+        .catch((e) => rethrow(e, { ticker }));
       this.done(b.seq);
       maxUsdc -= half;
       maxTokens = BigInt(b.outcome.Traded.tokens);
     }
-    const r = await this.node.submit(s, (nonce) => ({ AddLiquidity: { user: this.key(), nonce, player: n, lowerPx: 0n, upperPx: 0n, maxUsdc, maxTokens, minLiquidity: 0n } })).catch((e) => rethrow(e, { ticker }));
+    const r = await this.node
+      .submit(s, (nonce) => ({
+        AddLiquidity: {
+          user: this.key(),
+          nonce,
+          player: n,
+          lowerPx: 0n,
+          upperPx: 0n,
+          maxUsdc,
+          maxTokens,
+          minLiquidity: 0n,
+        },
+      }))
+      .catch((e) => rethrow(e, { ticker }));
     this.done(r.seq);
     const o = r.outcome.Liquidity;
-    return { ok: true, id: String(r.seq), summary: `Added ${fmtUsd(usd(o.usdc))} + ${fmtTok(tok(o.tokens))} $${ticker} to the pool`, usdc: usd(o.usdc), tokens: tok(o.tokens) };
+    return {
+      ok: true,
+      id: String(r.seq),
+      summary: `Added ${fmtUsd(usd(o.usdc))} + ${fmtTok(tok(o.tokens))} $${ticker} to the pool`,
+      usdc: usd(o.usdc),
+      tokens: tok(o.tokens),
+    };
   }
 
   async removeLiquidity(id: PlayerId, fraction = 1): Promise<TxResult> {
@@ -1390,20 +2299,44 @@ export class ApiProtocolClient implements ProtocolClient {
     const n = this.engineId(id);
     const u = await this.loadUser();
     const mine = (u?.lps ?? []).filter((l) => l.player === n);
-    if (!mine.length) throw new ProtocolError("INSUFFICIENT_SHARES", "You have no liquidity in this pool.");
+    if (!mine.length)
+      throw new ProtocolError(
+        "INSUFFICIENT_SHARES",
+        "You have no liquidity in this pool."
+      );
     let usdc = 0;
     let tokens = 0;
     for (const l of mine) {
       const L = BigInt(l.liquidity);
-      const take = fraction >= 0.9999 ? L : (L * BigInt(Math.round(fraction * 1e6))) / 1_000_000n;
+      const take =
+        fraction >= 0.9999
+          ? L
+          : (L * BigInt(Math.round(fraction * 1e6))) / 1_000_000n;
       if (take <= 0n) continue;
-      const r = await this.node.submit(s, (nonce) => ({ RemoveLiquidity: { user: this.key(), nonce, position: BigInt(l.id), liquidity: take, minUsdc: 0n, minTokens: 0n } })).catch((e) => rethrow(e));
+      const r = await this.node
+        .submit(s, (nonce) => ({
+          RemoveLiquidity: {
+            user: this.key(),
+            nonce,
+            position: BigInt(l.id),
+            liquidity: take,
+            minUsdc: 0n,
+            minTokens: 0n,
+          },
+        }))
+        .catch((e) => rethrow(e));
       this.done(r.seq);
       usdc += usd(r.outcome.Liquidity.usdc);
       tokens += tok(r.outcome.Liquidity.tokens);
     }
     const ticker = PLAYERS_BY_ID[id]!.ticker;
-    return { ok: true, id: `lp-${Date.now()}`, summary: `Removed ${fmtUsd(usdc)} + ${fmtTok(tokens)} $${ticker} (fees included)`, usdc, tokens };
+    return {
+      ok: true,
+      id: `lp-${Date.now()}`,
+      summary: `Removed ${fmtUsd(usdc)} + ${fmtTok(tokens)} $${ticker} (fees included)`,
+      usdc,
+      tokens,
+    };
   }
 
   /**
@@ -1413,9 +2346,14 @@ export class ApiProtocolClient implements ProtocolClient {
   async claim(mode: ClaimMode): Promise<TxResult> {
     const s = await this.needSigner();
     const u = await this.loadUser();
-    if (!u?.claims.length) throw new ProtocolError("NOTHING_TO_CLAIM", "Nothing to claim yet.");
+    if (!u?.claims.length)
+      throw new ProtocolError("NOTHING_TO_CLAIM", "Nothing to claim yet.");
     const takeTokens = mode === "tokens";
-    const r = await this.node.submit(s, (nonce) => ({ ClaimAll: { user: this.key(), nonce, takeTokens } })).catch((x) => rethrow(x));
+    const r = await this.node
+      .submit(s, (nonce) => ({
+        ClaimAll: { user: this.key(), nonce, takeTokens },
+      }))
+      .catch((x) => rethrow(x));
     this.done(r.seq);
     const rows: [number, number, number, number][] = r.outcome.ClaimedAll.rows;
     let usdc = 0;
@@ -1426,29 +2364,88 @@ export class ApiProtocolClient implements ProtocolClient {
       tokens += tok(t);
       if (takeTokens && t === 0) fellBack++;
     }
-    const parts = [usdc > 0 ? fmtUsd(usdc) : null, tokens > 0 ? `${fmtTok(tokens)} tokens` : null].filter(Boolean).join(" + ");
-    return { ok: true, id: `claim-${Date.now()}`, summary: `Claimed ${parts}${fellBack ? ` (${fellBack} as USDC: the player's reserve was low)` : ""}`, usdc, tokens };
+    const parts = [
+      usdc > 0 ? fmtUsd(usdc) : null,
+      tokens > 0 ? `${fmtTok(tokens)} tokens` : null,
+    ]
+      .filter(Boolean)
+      .join(" + ");
+    return {
+      ok: true,
+      id: `claim-${Date.now()}`,
+      summary: `Claimed ${parts}${fellBack ? ` (${fellBack} as USDC: the player's reserve was low)` : ""}`,
+      usdc,
+      tokens,
+    };
   }
 
   /** Devnet: mint test USDC to the wallet, then deposit it. Resolves once it's spendable. */
   async faucet(amount = 1_000): Promise<TxResult> {
     const s = await this.needSigner(20_000);
-    if (this.funding) throw new ProtocolError("INVALID_AMOUNT", "Test USDC is already on its way.");
+    if (this.funding)
+      throw new ProtocolError(
+        "INVALID_AMOUNT",
+        "Test USDC is already on its way."
+      );
     this.funding = true;
-    this.emit({ type: "funds", stage: "pending", amount, message: "Minting test USDC to your wallet" });
+    this.emit({
+      type: "funds",
+      stage: "pending",
+      amount,
+      message: "Minting test USDC to your wallet",
+    });
     try {
       const token = (await this.accessToken?.()) ?? null;
-      const r = await fetch(`${this.oracle}/v1/faucet`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ address: s.address }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; amount?: number };
-      if (!r.ok) throw new ProtocolError("NETWORK", j.error ?? "The faucet couldn't send right now.");
+      const r = await fetch(`${this.oracle}/v1/faucet`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ address: s.address }),
+      });
+      const j = (await r.json().catch(() => ({}))) as {
+        error?: string;
+        amount?: number;
+      };
+      if (!r.ok)
+        throw new ProtocolError(
+          "NETWORK",
+          j.error ?? "The faucet couldn't send right now."
+        );
       const got = j.amount ?? amount;
-      this.emit({ type: "funds", stage: "pending", amount: got, message: "Depositing it into score" });
+      this.emit({
+        type: "funds",
+        stage: "pending",
+        amount: got,
+        message: "Depositing it into score",
+      });
       const res = await this.depositAndWait(s, got);
-      this.emit({ type: "funds", stage: "done", amount: got, message: `${fmtUsd(got)} test USDC is ready to trade.`, signature: res.signature });
-      return { ...res, summary: `${fmtUsd(got)} test USDC added to your balance` };
+      this.emit({
+        type: "funds",
+        stage: "done",
+        amount: got,
+        message: `${fmtUsd(got)} test USDC is ready to trade.`,
+        signature: res.signature,
+      });
+      return {
+        ...res,
+        summary: `${fmtUsd(got)} test USDC added to your balance`,
+      };
     } catch (e) {
-      const err = e instanceof ProtocolError ? e : new ProtocolError("NETWORK", e instanceof Error ? e.message : "Faucet failed.");
-      this.emit({ type: "funds", stage: "failed", amount, message: err.message });
+      const err =
+        e instanceof ProtocolError
+          ? e
+          : new ProtocolError(
+              "NETWORK",
+              e instanceof Error ? e.message : "Faucet failed."
+            );
+      this.emit({
+        type: "funds",
+        stage: "failed",
+        amount,
+        message: err.message,
+      });
       throw err;
     } finally {
       this.funding = false;
@@ -1461,7 +2458,13 @@ export class ApiProtocolClient implements ProtocolClient {
    * its cleanup; `poll` returns true (done), false (failed) or null (not yet). Resolves true when done,
    * false on timeout; `failed` is thrown if either side reports failure.
    */
-  private waitFor(opts: { pushed: (hit: (ok: boolean) => void) => () => void; poll: () => Promise<boolean | null>; every: number; timeout: number; failed: () => Error }): Promise<boolean> {
+  private waitFor(opts: {
+    pushed: (hit: (ok: boolean) => void) => () => void;
+    poll: () => Promise<boolean | null>;
+    every: number;
+    timeout: number;
+    failed: () => Error;
+  }): Promise<boolean> {
     return new Promise((resolve, reject) => {
       let over = false;
       const finish = (v: boolean | Error) => {
@@ -1488,7 +2491,11 @@ export class ApiProtocolClient implements ProtocolClient {
   }
 
   /** A relayed transaction is final (pushed by the node; polled every second as a fallback). */
-  private untilFinal(sig: string, failed: () => Error, timeout = 60_000): Promise<boolean> {
+  private untilFinal(
+    sig: string,
+    failed: () => Error,
+    timeout = 60_000
+  ): Promise<boolean> {
     return this.waitFor({
       pushed: (hit) => {
         this.txWaiters.set(sig, (status) => {
@@ -1499,7 +2506,11 @@ export class ApiProtocolClient implements ProtocolClient {
       },
       poll: async () => {
         const st = await this.node.get<{ status: string }>(`/v1/tx/${sig}`);
-        return st.status === "failed" ? false : st.status === "confirmed" || st.status === "finalized" ? true : null;
+        return st.status === "failed"
+          ? false
+          : st.status === "confirmed" || st.status === "finalized"
+            ? true
+            : null;
       },
       every: 1_000,
       timeout,
@@ -1507,16 +2518,27 @@ export class ApiProtocolClient implements ProtocolClient {
     });
   }
 
-  private async depositAndWait(s: ScoreSigner, amount: number): Promise<TxResult> {
+  private async depositAndWait(
+    s: ScoreSigner,
+    amount: number
+  ): Promise<TxResult> {
     const t0 = performance.now();
     const raw = Math.floor(amount * M);
     // The baseline is read while the transaction is being signed: it's answered long before the
     // deposit can be final, so it can't already include it.
-    const before = this.node.get<UserView>(`/v1/view/users/${s.address}`).then((u) => u.deposits);
+    const before = this.node
+      .get<UserView>(`/v1/view/users/${s.address}`)
+      .then((u) => u.deposits);
     before.catch(() => {});
-    const sig = await this.node.deposit(s, BigInt(raw)).catch((e) => rethrow(e));
+    const sig = await this.node
+      .deposit(s, BigInt(raw))
+      .catch((e) => rethrow(e));
     const target = (await before.catch(rethrow)) + raw;
-    const failed = () => new ProtocolError("NETWORK", "The deposit failed on Solana. Nothing was taken from your wallet.");
+    const failed = () =>
+      new ProtocolError(
+        "NETWORK",
+        "The deposit failed on Solana. Nothing was taken from your wallet."
+      );
     // Credited once Solana finalizes it and the watcher reports it: the node pushes that to us.
     const ok = await this.waitFor({
       pushed: (hit) => {
@@ -1539,17 +2561,29 @@ export class ApiProtocolClient implements ProtocolClient {
           this.done(u.seq);
           return true;
         }
-        const st = await this.node.get<{ status: string }>(`/v1/tx/${sig}`).catch(() => null);
+        const st = await this.node
+          .get<{ status: string }>(`/v1/tx/${sig}`)
+          .catch(() => null);
         return st?.status === "failed" ? false : null;
       },
       every: 1_000,
       timeout: 75_000,
       failed,
     });
-    if (!ok) throw new ProtocolError("NETWORK", "The deposit is taking longer than usual. It will show up in your balance once Solana finalizes it.");
+    if (!ok)
+      throw new ProtocolError(
+        "NETWORK",
+        "The deposit is taking longer than usual. It will show up in your balance once Solana finalizes it."
+      );
     this.emit({ type: "user" });
     timing("deposit", t0);
-    return { ok: true, id: sig, signature: sig, summary: `${fmtUsd(amount)} moved to trading`, usdc: amount };
+    return {
+      ok: true,
+      id: sig,
+      signature: sig,
+      summary: `${fmtUsd(amount)} moved to trading`,
+      usdc: amount,
+    };
   }
 
   /**
@@ -1568,25 +2602,52 @@ export class ApiProtocolClient implements ProtocolClient {
   }
 
   private walletRaw(addr: string): Promise<number> {
-    return this.node.get<{ confirmed: number }>(`/v1/wallet/${addr}`).then((w) => w.confirmed);
+    return this.node
+      .get<{ confirmed: number }>(`/v1/wallet/${addr}`)
+      .then((w) => w.confirmed);
   }
 
   /**
    * Trading → wallet, `raw` base units. Resolves once the USDC is in the wallet, or as soon as the
    * transaction is away when `settle` is false (the caller watches the balance itself).
    */
-  private async moveToWallet(s: ScoreSigner, raw: number, opts: { settle?: boolean; nonce?: bigint } = {}): Promise<TxResult & { mode: "instant" | "request" }> {
+  private async moveToWallet(
+    s: ScoreSigner,
+    raw: number,
+    opts: { settle?: boolean; nonce?: bigint } = {}
+  ): Promise<TxResult & { mode: "instant" | "request" }> {
     const amount = raw / M;
     const t0 = performance.now();
     // The balance check uses what's already on screen when we have it (the engine refuses an
     // overdraw anyway); the wallet's starting balance is only needed for an over-the-cap request.
-    const free = this.user && this.session?.address === s.address ? this.user.free : (await this.node.get<UserView>(`/v1/view/users/${s.address}`)).free;
-    if (free < raw) throw new ProtocolError("INSUFFICIENT_USDC", `You have ${fmtUsd(usd(free))} free to move.`);
+    const free =
+      this.user && this.session?.address === s.address
+        ? this.user.free
+        : (await this.node.get<UserView>(`/v1/view/users/${s.address}`)).free;
+    if (free < raw)
+      throw new ProtocolError(
+        "INSUFFICIENT_USDC",
+        `You have ${fmtUsd(usd(free))} free to move.`
+      );
     const w0 = this.walletRaw(s.address).catch(() => 0);
-    const r = await this.node.withdraw(s, BigInt(raw), { nonce: opts.nonce }).catch((e) => rethrow(e));
+    const r = await this.node
+      .withdraw(s, BigInt(raw), { nonce: opts.nonce })
+      .catch((e) => rethrow(e));
     this.emit({ type: "user" });
-    if (opts.settle === false) return { ok: true, id: r.signature, signature: r.signature, summary: `${fmtUsd(amount)} moved to your wallet`, usdc: amount, mode: r.mode };
-    const failed = () => new ProtocolError("NETWORK", "The withdrawal transaction failed. Your USDC goes back to your balance when the permit expires (a few minutes).");
+    if (opts.settle === false)
+      return {
+        ok: true,
+        id: r.signature,
+        signature: r.signature,
+        summary: `${fmtUsd(amount)} moved to your wallet`,
+        usdc: amount,
+        mode: r.mode,
+      };
+    const failed = () =>
+      new ProtocolError(
+        "NETWORK",
+        "The withdrawal transaction failed. Your USDC goes back to your balance when the permit expires (a few minutes)."
+      );
     let landed: boolean;
     if (r.mode === "instant") {
       // The same transaction pays custody → wallet: once it's final, the USDC is there.
@@ -1594,36 +2655,91 @@ export class ApiProtocolClient implements ProtocolClient {
     } else {
       // A request is paid by the committer after the next batch (seconds): watch the wallet.
       const start = await w0;
-      landed = await this.waitFor({ pushed: () => () => {}, poll: async () => ((await this.walletRaw(s.address)) >= start + raw ? true : null), every: 1_000, timeout: 60_000, failed });
+      landed = await this.waitFor({
+        pushed: () => () => {},
+        poll: async () =>
+          (await this.walletRaw(s.address)) >= start + raw ? true : null,
+        every: 1_000,
+        timeout: 60_000,
+        failed,
+      });
     }
-    if (!landed) throw new ProtocolError("NETWORK", "Your USDC is taking longer than usual to leave score. It will show up in your balance; try again in a minute.");
+    if (!landed)
+      throw new ProtocolError(
+        "NETWORK",
+        "Your USDC is taking longer than usual to leave score. It will show up in your balance; try again in a minute."
+      );
     this.emit({ type: "user" });
     timing(`withdraw (${r.mode})`, t0);
-    return { ok: true, id: r.signature, signature: r.signature, summary: `${fmtUsd(amount)} moved to your wallet`, usdc: amount, mode: r.mode };
+    return {
+      ok: true,
+      id: r.signature,
+      signature: r.signature,
+      summary: `${fmtUsd(amount)} moved to your wallet`,
+      usdc: amount,
+      mode: r.mode,
+    };
   }
 
   /** Wait until a send / pay-out transaction is final: the destination then holds the USDC. */
   private async settle(sig: string): Promise<void> {
-    const ok = await this.untilFinal(sig, () => new ProtocolError("NETWORK", "The withdrawal failed on Solana. Your cash is unchanged in your wallet."));
-    if (!ok) throw new ProtocolError("NETWORK", "The withdrawal is taking longer than usual. Check the address in a minute before trying again.");
+    const ok = await this.untilFinal(
+      sig,
+      () =>
+        new ProtocolError(
+          "NETWORK",
+          "The withdrawal failed on Solana. Your cash is unchanged in your wallet."
+        )
+    );
+    if (!ok)
+      throw new ProtocolError(
+        "NETWORK",
+        "The withdrawal is taking longer than usual. Check the address in a minute before trying again."
+      );
   }
 
   /** Wallet → another address, `raw` base units. Resolves once final. */
-  private async sendOut(s: ScoreSigner, dest: string, raw: number, opts: { nonce?: bigint; settle?: boolean } = {}): Promise<TxResult> {
+  private async sendOut(
+    s: ScoreSigner,
+    dest: string,
+    raw: number,
+    opts: { nonce?: bigint; settle?: boolean } = {}
+  ): Promise<TxResult> {
     const amount = raw / M;
-    const [w, d] = await Promise.all([this.walletRaw(s.address).catch(rethrow), this.node.get<{ exists: boolean }>(`/v1/wallet/${dest}`).catch(rethrow)]);
-    if (w < raw) throw new ProtocolError("INSUFFICIENT_USDC", `Your wallet holds ${fmtUsd(usd(w))}.`);
-    const sig = await this.node.send(s, dest, BigInt(raw), !d.exists, opts.nonce).catch((e) => rethrow(e));
+    const [w, d] = await Promise.all([
+      this.walletRaw(s.address).catch(rethrow),
+      this.node.get<{ exists: boolean }>(`/v1/wallet/${dest}`).catch(rethrow),
+    ]);
+    if (w < raw)
+      throw new ProtocolError(
+        "INSUFFICIENT_USDC",
+        `Your wallet holds ${fmtUsd(usd(w))}.`
+      );
+    const sig = await this.node
+      .send(s, dest, BigInt(raw), !d.exists, opts.nonce)
+      .catch((e) => rethrow(e));
     if (opts.settle !== false) await this.settle(sig);
     this.emit({ type: "user" });
-    return { ok: true, id: sig, signature: sig, summary: `${fmtUsd(amount)} sent to ${short(dest)}`, usdc: amount };
+    return {
+      ok: true,
+      id: sig,
+      signature: sig,
+      summary: `${fmtUsd(amount)} sent to ${short(dest)}`,
+      usdc: amount,
+    };
   }
 
   private checkDest(s: ScoreSigner, to: string, amount: number): string {
     const dest = to.trim();
-    if (!isAddress(dest)) throw new ProtocolError("INVALID_AMOUNT", "That isn't a Solana address.");
-    if (dest === s.address) throw new ProtocolError("INVALID_AMOUNT", "That's your own deposit address.");
-    if (!(amount >= 1)) throw new ProtocolError("INVALID_AMOUNT", "Withdrawals start at $1.");
+    if (!isAddress(dest))
+      throw new ProtocolError("INVALID_AMOUNT", "That isn't a Solana address.");
+    if (dest === s.address)
+      throw new ProtocolError(
+        "INVALID_AMOUNT",
+        "That's your own deposit address."
+      );
+    if (!(amount >= 1))
+      throw new ProtocolError("INVALID_AMOUNT", "Withdrawals start at $1.");
     return dest;
   }
 
@@ -1631,21 +2747,39 @@ export class ApiProtocolClient implements ProtocolClient {
     getFunds: async (): Promise<FundsView> => {
       const me = this.me();
       if (!me) return { wallet: 0, app: 0, locked: 0, inOrders: 0 };
-      const [w, u] = await Promise.all([this.node.get<{ confirmed: number }>(`/v1/wallet/${me}`).catch(() => ({ confirmed: 0 })), this.node.get<UserView>(`/v1/view/users/${me}?${this.after()}`).catch(rethrow)]);
-      return { wallet: usd(w.confirmed), app: usd(u.free), locked: usd(u.locked), inOrders: usd(u.inOrders) };
+      const [w, u] = await Promise.all([
+        this.node
+          .get<{ confirmed: number }>(`/v1/wallet/${me}`)
+          .catch(() => ({ confirmed: 0 })),
+        this.node
+          .get<UserView>(`/v1/view/users/${me}?${this.after()}`)
+          .catch(rethrow),
+      ]);
+      return {
+        wallet: usd(w.confirmed),
+        app: usd(u.free),
+        locked: usd(u.locked),
+        inOrders: usd(u.inOrders),
+      };
     },
     toTrading: async (amount: number) => {
       const s = await this.needSigner();
-      if (!(amount > 0)) throw new ProtocolError("INVALID_AMOUNT", "Enter an amount.");
+      if (!(amount > 0))
+        throw new ProtocolError("INVALID_AMOUNT", "Enter an amount.");
       return this.fundsOp(async () => {
         const w = await this.walletRaw(s.address).catch(() => 0);
-        if (usd(w) + 1e-9 < amount) throw new ProtocolError("INSUFFICIENT_USDC", `Your wallet holds ${fmtUsd(usd(w))} USDC.`);
+        if (usd(w) + 1e-9 < amount)
+          throw new ProtocolError(
+            "INSUFFICIENT_USDC",
+            `Your wallet holds ${fmtUsd(usd(w))} USDC.`
+          );
         return this.depositAndWait(s, amount);
       });
     },
     toWallet: async (amount: number) => {
       const s = await this.needSigner();
-      if (!(amount > 0)) throw new ProtocolError("INVALID_AMOUNT", "Enter an amount.");
+      if (!(amount > 0))
+        throw new ProtocolError("INVALID_AMOUNT", "Enter an amount.");
       return this.fundsOp(() => this.moveToWallet(s, Math.round(amount * M)));
     },
     send: async (to: string, amount: number) => {
@@ -1658,16 +2792,37 @@ export class ApiProtocolClient implements ProtocolClient {
       const dest = this.checkDest(s, to, amount);
       const raw = Math.round(amount * M);
       return this.fundsOp(async () => {
-        const [w, u] = await Promise.all([this.walletRaw(s.address).catch(rethrow), this.node.get<UserView>(`/v1/view/users/${s.address}`).catch(rethrow)]);
-        if (w + u.free < raw) throw new ProtocolError("INSUFFICIENT_USDC", `You have ${fmtUsd(usd(w + u.free))} free to withdraw.`);
+        const [w, u] = await Promise.all([
+          this.walletRaw(s.address).catch(rethrow),
+          this.node.get<UserView>(`/v1/view/users/${s.address}`).catch(rethrow),
+        ]);
+        if (w + u.free < raw)
+          throw new ProtocolError(
+            "INSUFFICIENT_USDC",
+            `You have ${fmtUsd(usd(w + u.free))} free to withdraw.`
+          );
         // Trading → wallet → destination. Instant withdrawals do both in one transaction (the relayer
         // accepts a withdraw followed by the transfer that spends it), so this is one round trip; only
         // a withdrawal over the instant cap pays the wallet first and sends from there.
         if (raw > w) {
-          const r = await this.node.withdraw(s, BigInt(raw), { to: dest, createAccount: !(await this.node.get<{ exists: boolean }>(`/v1/wallet/${dest}`).then((d) => d.exists).catch(() => true)) }).catch((e) => rethrow(e));
+          const r = await this.node
+            .withdraw(s, BigInt(raw), {
+              to: dest,
+              createAccount: !(await this.node
+                .get<{ exists: boolean }>(`/v1/wallet/${dest}`)
+                .then((d) => d.exists)
+                .catch(() => true)),
+            })
+            .catch((e) => rethrow(e));
           if (r.mode === "instant") {
             await this.settle(r.signature);
-            return { ok: true, id: r.signature, signature: r.signature, summary: `${fmtUsd(amount)} sent to ${short(dest)}`, usdc: amount };
+            return {
+              ok: true,
+              id: r.signature,
+              signature: r.signature,
+              summary: `${fmtUsd(amount)} sent to ${short(dest)}`,
+              usdc: amount,
+            };
           }
           await this.moveToWallet(s, raw - w, { settle: true });
           return this.sendOut(s, dest, raw);
@@ -1678,20 +2833,49 @@ export class ApiProtocolClient implements ProtocolClient {
     sweep: async (min = 1) => {
       // Never queue behind another movement, and never wait for a signer: the next poll tries again.
       const s = this.signer;
-      if (!s || this.funding || this.fundsBusy > 0 || s.address !== this.session?.address) return null;
+      if (
+        !s ||
+        this.funding ||
+        this.fundsBusy > 0 ||
+        s.address !== this.session?.address
+      )
+        return null;
       return this.fundsOp(async () => {
         const w = await this.walletRaw(s.address).catch(() => 0);
         // Whole cents only; sub-cent dust stays put rather than costing a transaction.
         const amount = Math.floor(w / 10_000) / 100;
         if (amount < min) return null;
-        this.emit({ type: "funds", stage: "pending", amount, message: `Adding ${fmtUsd(amount)} to your cash` });
+        this.emit({
+          type: "funds",
+          stage: "pending",
+          amount,
+          message: `Adding ${fmtUsd(amount)} to your cash`,
+        });
         try {
           const r = await this.depositAndWait(s, amount);
-          this.emit({ type: "funds", stage: "done", amount, message: `${fmtUsd(amount)} received. Ready to trade.`, signature: r.signature });
+          this.emit({
+            type: "funds",
+            stage: "done",
+            amount,
+            message: `${fmtUsd(amount)} received. Ready to trade.`,
+            signature: r.signature,
+          });
           return { ...r, summary: `${fmtUsd(amount)} added to your cash` };
         } catch (e) {
-          const err = e instanceof ProtocolError ? e : new ProtocolError("NETWORK", e instanceof Error ? e.message : "The deposit failed.");
-          this.emit({ type: "funds", stage: "failed", amount, title: "Couldn't add your deposit", message: `${err.message} We'll try again shortly.` });
+          const err =
+            e instanceof ProtocolError
+              ? e
+              : new ProtocolError(
+                  "NETWORK",
+                  e instanceof Error ? e.message : "The deposit failed."
+                );
+          this.emit({
+            type: "funds",
+            stage: "failed",
+            amount,
+            title: "Couldn't add your deposit",
+            message: `${err.message} We'll try again shortly.`,
+          });
           throw err;
         }
       });
@@ -1706,24 +2890,48 @@ export class ApiProtocolClient implements ProtocolClient {
 
   async signIn(input: SignInInput): Promise<UserSession> {
     const country = input.country ?? "";
-    if ((RESTRICTED_COUNTRIES as readonly string[]).includes(country)) throw new ProtocolError("RESTRICTED", `score isn't available to people located in ${country}.`);
-    if (!input.acceptedTerms) throw new ProtocolError("TERMS_NOT_ACCEPTED", "Accept the Terms to continue.");
+    if ((RESTRICTED_COUNTRIES as readonly string[]).includes(country))
+      throw new ProtocolError(
+        "RESTRICTED",
+        `score isn't available to people located in ${country}.`
+      );
+    if (!input.acceptedTerms)
+      throw new ProtocolError(
+        "TERMS_NOT_ACCEPTED",
+        "Accept the Terms to continue."
+      );
     let address = input.identity?.address;
     let id = input.identity?.id;
     let handle = input.identity?.handle;
     if (!address) {
-      if (!this.opts.burner) throw new ProtocolError("NOT_SIGNED_IN", "Sign in with Privy to continue.");
+      if (!this.opts.burner)
+        throw new ProtocolError(
+          "NOT_SIGNED_IN",
+          "Sign in with Privy to continue."
+        );
       const b = await this.burnerSigner();
       this.setSigner(b);
       address = b.address;
       id = `burner:${address}`;
       handle = short(address);
     }
-    const label = { google: "Google", email: "Email", phantom: "Phantom", demo: "Test wallet" }[input.method];
+    const label = {
+      google: "Google",
+      email: "Email",
+      phantom: "Phantom",
+      demo: "Test wallet",
+    }[input.method];
     const same = this.session?.address === address;
     const session: UserSession = same
       ? { ...this.session!, country: input.country }
-      : { id: id!, method: input.method, label: `${label} · ${handle}`, address, country: input.country, createdAt: Date.now() };
+      : {
+          id: id!,
+          method: input.method,
+          label: `${label} · ${handle}`,
+          address,
+          country: input.country,
+          createdAt: Date.now(),
+        };
     this.session = session;
     saveJson(SESSION_KEY, session);
     this.seenSeq = 0;
@@ -1733,13 +2941,27 @@ export class ApiProtocolClient implements ProtocolClient {
       // would otherwise lose the user's terms acceptance. Runs in the background: never blocks sign-in.
       for (let attempt = 0; attempt < 4; attempt++) {
         const token = (await this.accessToken?.()) ?? null;
-        const r = await fetch(`${this.oracle}/v1/profile`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ country: input.country, acceptedTerms: input.acceptedTerms, address }) }).catch(() => null);
+        const r = await fetch(`${this.oracle}/v1/profile`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            country: input.country,
+            acceptedTerms: input.acceptedTerms,
+            address,
+          }),
+        }).catch(() => null);
         if (r?.ok || r?.status === 401) break; // saved, or signed out meanwhile
         await new Promise((res) => setTimeout(res, 1_000 * 2 ** attempt));
       }
       // First visit: start them with test USDC (the mock's sign-in gift), unless they already have funds.
-      const u = await this.node.get<UserView>(`/v1/view/users/${address}`).catch(() => null);
-      if (u && u.deposits === 0 && u.free === 0) await this.faucet().catch(() => {});
+      const u = await this.node
+        .get<UserView>(`/v1/view/users/${address}`)
+        .catch(() => null);
+      if (u && u.deposits === 0 && u.free === 0)
+        await this.faucet().catch(() => {});
     })();
     return session;
   }

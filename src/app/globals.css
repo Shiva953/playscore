@@ -1,3 +1,8 @@
+/* ui-sdk: its layer is declared first so every app style wins over it. Only layer.css (pre-hydration `hidden`
+   rules); its default web.css is left out on purpose: it styles by data-slot, and 39 of its slot names (button,
+   input, dialog-content, select-trigger…) are the same ones our shadcn parts use, so it would restyle them. ui-sdk
+   parts are styled with this file's tokens instead. */
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -17,30 +22,41 @@
 .dark {
   color-scheme: dark;
 
-  /* neutrals: true grey, oklch(L 0 0) */
-  --ground: #0a0a0a; /* oklch(0.145 0 0) page, top bar, bottom bar */
-  --surface: #0a0a0a; /* cards sit on the ground (8 Nov): no fill, a hairline edge instead */
-  --edge: rgba(243, 243, 243, 0.08); /* ink at 8%: card and control hairlines (unslop 6–10%) */
-  --surface-hover: #101010; /* a card under the pointer: one small step up */
-  --raised: #2a2a2a; /* oklch(0.285 0 0) nested panels, active segment, chips */
-  --raised-hover: #313131;
-  --overlay: #191919; /* oklch(0.215 0 0) menus, dialogs, toasts */
-  --rule: #1e1e1e; /* oklch(0.235 0 0) table rules only */
-  --control: #3e3e3e; /* oklch(0.365 0 0) input and outline edges */
-  --ink: #f3f3f3; /* oklch(0.965 0 0) primary text, 17.9:1 on ground */
-  --ink-hover: #e1e1e1;
-  --soft: #b7b7b7; /* oklch(0.78 0 0) secondary text, 9.9:1 on ground */
-  --faint: #929292; /* oklch(0.66 0 0) meta and ticks, 4.6:1 on raised */
-  --grid: #232323; /* oklch(0.255 0 0) chart grid */
+  /* neutrals: floodlit night, oklch(L 0.012 270). 5 Dec, third pass: the greenish graphite read flat and dull
+     next to fomo's deep blue-black and its glass cards, so the ground cools toward a night sky and panels became
+     glass (below). Every text pair measured on the ground, on glass over the ground and on raised. */
+  --ground: #0a0a0a; /* page and bars: true near-black, kept by request (5 Dec) */
+  /* Glass panels (after fomo.family: a cool-white fill at low alpha, a 12px backdrop blur, a hairline of the same
+     tint, no shadow). --surface is the glass's opaque twin, for the few places that must be solid. */
+  --glass: rgba(255, 255, 255, 0.035);
+  --glass-hover: rgba(255, 255, 255, 0.04);
+  --surface: #151516; /* = glass over the ground, solid */
+  --edge: rgba(255, 255, 255, 0.08); /* glass and card hairlines, neutral white */
+  --surface-hover: #1a1a1b; /* 6 Dec: neutral (was blue-grey #16171d, against the taste canvas Avoid list) */
+  --raised: rgba(255, 255, 255, 0.055); /* 6 Dec: no more solid #1c1e24 slabs; a neutral white wash for tracks, menu highlights and the few fills left */
+  --raised-hover: rgba(255, 255, 255, 0.08);
+  --overlay: #0a0a0a; /* 6 Dec: what overlay glass composites to (measured rgb 9,9,9), so the tooltip arrow and the toast kit ring match their glass; was blue-grey #15171d */
+  --rule: rgba(255, 255, 255, 0.075); /* table rules and pane dividers, on glass and on the ground alike */
+  --control: #35383e; /* oklch(0.34) input and outline edges */
+  --ink: #f2f3f6; /* oklch(0.965 0.004 270) 16.7:1 on glass */
+  --ink-hover: #dcdee2;
+  --soft: #bbbdc4; /* oklch(0.80 0.01 270) 9.9:1 on glass */
+  --faint: #9598a0; /* oklch(0.68 0.012 270) 6.4:1 on glass, 5.8:1 on raised */
+  --grid: #14161b; /* oklch(0.20) chart grid */
 
   /* data: green and red, price moves only */
-  --up: #46ec86; /* oklch(0.835 0.195 152) 12.8:1 on ground */
-  --up-hover: #74f79e;
-  --down: #ff6362; /* oklch(0.70 0.19 24) 6.8:1 on ground */
-  --down-hover: #ff8781;
-  --up-tint: #073b1c; /* oklch(0.31 0.075 152) up text 8.3:1 on it */
-  --up-tint-hover: #0a4723;
-  --down-tint: #4d1213; /* oklch(0.285 0.088 24) down text 5.1:1 on it */
+  --up: #75d96b; /* oklch(0.80 0.175 142) warmer, toward yellow (5 Dec): 10.8:1 on surface */
+  --up-hover: #91eb87;
+  --down: #f86d57; /* oklch(0.70 0.175 31) warmer, toward orange (5 Dec): 6.7:1 on surface */
+  --down-hover: #ff8670;
+  --up-tint: #173614; /* oklch(0.30 0.07 142) up text 7.6:1 on it */
+  --up-tint-hover: #1c4219;
+  /* the order book's depth bars (after ordr): muted fills behind the levels, prices legible on them */
+  --bid-fill: #122913; /* oklch(0.255 0.05 145) up text 8.8:1 on it */
+  --ask-fill: #391713; /* oklch(0.255 0.055 29) down text 5.6:1 on it */
+  --bid-bar: #1c3f1d; /* a level's own size over the bid total: up text 6.7:1, ink 10.6:1 on it */
+  --ask-bar: #4e1b13; /* a level's own size over the ask total: down text 4.9:1, ink 12.7:1 on it */
+  --down-tint: #4e1b13; /* oklch(0.30 0.08 31) down text 4.9:1 on it */
 
   /* the one accent: trophy gold */
   --brand: #ffcc5f; /* oklch(0.87 0.138 84) 13.3:1 on ground */
@@ -49,7 +65,7 @@
   --on-brand: #0a0a0a; /* text on a gold fill, 12:1 */
 
   /* identity: the tile behind a player's kit, and the cut-out ring around a club roundel */
-  --kit-tile: #1e1e1e; /* oklch(0.235 0 0) */
+  --kit-tile: rgba(255, 255, 255, 0.045); /* the fallback tile behind a kit with no club colour */
 
   --kit-ring: var(--surface);
 
@@ -119,6 +135,8 @@
 @theme inline {
   --color-ground: var(--ground);
   --color-surface: var(--surface);
+  --color-glass: var(--glass);
+  --color-glass-hover: var(--glass-hover);
   --color-raised: var(--raised);
   --color-overlay: var(--overlay);
   --color-rule: var(--rule);
@@ -141,6 +159,10 @@
   --color-brand-tint: var(--brand-tint);
   --color-on-brand: var(--on-brand);
   --color-down-tint: var(--down-tint);
+  --color-bid-fill: var(--bid-fill);
+  --color-ask-fill: var(--ask-fill);
+  --color-bid-bar: var(--bid-bar);
+  --color-ask-bar: var(--ask-bar);
   --color-kit-tile: var(--kit-tile);
   --color-pos-fwd: var(--pos-fwd);
   --color-pos-mid: var(--pos-mid);
@@ -213,7 +235,7 @@
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
     /* 15px: Barlow's x-height is smaller than the old face's, so 14px read small (taste inspect: tiny-text). */
-    font-size: 0.9375rem;
+    font-size: 0.96875rem; /* 15.5px (5 Dec): up from 15px for people watching the market all session; 16px read too large */
     line-height: 1.5;
     -webkit-tap-highlight-color: transparent;
   }
@@ -248,8 +270,9 @@
   /* 44px touch targets on coarse pointers. */
   @media (pointer: coarse) {
     [data-slot="button"]:not([data-size="xs"]):not([data-size="icon-xs"]),
-    [data-slot="tabs-trigger"],
-    [data-slot="toggle-group-item"],
+    [data-slot="tabs-tab"],
+    [data-slot="toggle"],
+    [data-slot="segmented-control-item"],
     [data-slot="select-trigger"],
     [data-slot="input"] {
       min-height: 44px;
@@ -314,6 +337,70 @@
 }
 .flash-down {
   animation: flash-down 900ms var(--ease-out);
+}
+/* A book level whose size just changed: one fade of its side's colour on its own layer (opacity only, composited).
+   Kept under reduced motion: it is a colour change in place, not movement. */
+@keyframes level-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.level-flash {
+  animation: level-flash 700ms var(--ease-out) both;
+}
+/* Twins of the two above: a figure that must not remount (RollingFigure) alternates between them to restart. */
+@keyframes flash-up-b {
+  from {
+    color: var(--up);
+  }
+}
+@keyframes flash-down-b {
+  from {
+    color: var(--down);
+  }
+}
+.flash-up-b {
+  animation: flash-up-b 900ms var(--ease-out);
+}
+.flash-down-b {
+  animation: flash-down-b 900ms var(--ease-out);
+}
+
+/* RollingFigure: each digit a 0–9 strip behind a one-line window, sliding to its digit. */
+.roll {
+  display: inline-flex;
+}
+.roll-row {
+  display: inline-flex;
+  align-items: baseline;
+}
+.roll-col {
+  position: relative;
+  display: inline-block;
+  height: 1lh;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.roll-size {
+  visibility: hidden;
+}
+.roll-strip {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.roll-strip > span {
+  height: 1lh;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .roll-strip {
+    transition: transform 520ms var(--ease-out);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -397,21 +484,39 @@
   .tape-enter {
     animation: tape-enter 420ms var(--ease-out) both;
   }
-  /* A receipt lands: rises 12px with a fade (the same move as the bonded and full-time dialogs). */
+  /* A receipt prints (after the thermal-printer receipts on designeer.xyz): the stub feeds down out of the
+     ticket's slot in short steps, the way paper leaves a printer, and its contents settle after it. */
+  .receipt-print {
+    animation: receipt-print 560ms steps(9, end) both;
+  }
   .receipt-enter {
     animation: receipt-enter 300ms var(--ease-out) both;
   }
-  .receipt-enter > * {
+  .receipt-enter > *,
+  .receipt-print > * {
     animation: receipt-enter 300ms var(--ease-out) both;
   }
-  .receipt-enter > :nth-child(2) {
+  .receipt-print > * {
+    animation-delay: 380ms;
+  }
+  .receipt-enter > :nth-child(2),
+  .receipt-print > :nth-child(2) {
     animation-delay: 60ms;
+  }
+  .receipt-print > :nth-child(2) {
+    animation-delay: 440ms;
   }
   .receipt-enter > :nth-child(3) {
     animation-delay: 120ms;
   }
+  .receipt-print > :nth-child(3) {
+    animation-delay: 500ms;
+  }
   .receipt-enter > :nth-child(4) {
     animation-delay: 180ms;
+  }
+  .receipt-print > :nth-child(4) {
+    animation-delay: 560ms;
   }
   /* A shirt lifts a little under the pointer. */
   @media (hover: hover) {
@@ -425,6 +530,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .receipt-print {
+    animation: none;
+  }
   .tape-enter,
   .receipt-enter {
     animation: feed-fade 300ms var(--ease-out) both;
@@ -441,6 +549,20 @@
     opacity: 0;
     transform: translateY(12px);
   }
+}
+@keyframes receipt-print {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-24px);
+  }
+}
+/* The torn bottom edge of a printed receipt: a zig-zag cut out of the stub with a mask. */
+.receipt-tear {
+  --tear: 8px;
+  padding-bottom: calc(var(--tear) + 1rem);
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tear)) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--tear) * 2) var(--tear) repeat-x;
 }
 
 /* The live dot: the one thing that may pulse, because it is live. */
@@ -557,7 +679,10 @@
     animation-delay: 220ms;
   }
   /* Just landed: one ring leaves the control and fades. Transform and opacity only. */
-  .confirm-ring {
+  /* The ring needs a positioned host, but never overrides one that is already placed (the quick-buy pill
+     sits absolute on its row; 5 Dec: this rule, unlayered, beat Tailwind's `absolute` and dropped the pill
+     onto the player's kit for the length of the confirmation). */
+  .confirm-ring:not(.absolute, .fixed, .sticky) {
     position: relative;
   }
   .confirm-ring::after {
@@ -632,4 +757,43 @@
     transform: translateY(10px);
     filter: blur(4px);
   }
+}
+
+/*
+ * Glass (5 Dec, after fomo.family and pump.fun's overlays). Blur only shows where something sits behind it, so the
+ * app has one thing behind everything: the floodlights. Over a #0a0a0a ground, a cool stadium light spills from
+ * above the stands at the right and the pitch glows faintly from below. Fixed to the viewport, so the bars and
+ * overlays frost whatever part of the light (and the page) is behind them.
+ */
+/* Painted as the body's own fixed background (a negative z-index layer sits under the body's paint when <html>
+   carries a background too, which hid it). */
+body {
+  background-image:
+    radial-gradient(46% 58% at 98% -12%, rgba(205, 218, 255, 0.07), transparent 70%),
+    radial-gradient(34% 40% at 72% 58%, rgba(205, 218, 255, 0.02), transparent 70%),
+    radial-gradient(80% 50% at 50% 120%, rgba(117, 217, 107, 0.085), transparent 72%);
+  background-attachment: fixed;
+}
+/* Panels in the page flow: no fill inside the card (5 Dec, the user's call), the hairline edge and radius stay.
+   6 Dec (motion-performance audit): no backdrop blur here. Nothing ever passes behind an in-flow panel, only the
+   smooth floodlight gradient, and a screenshot diff with the blur on and off was identical on every panel (no
+   pixel moved more than 2/255). It cost frames, though: at 4x CPU throttle, scrolling matchday dropped 18
+   frames with it and none without; the idle terminal 30 and 2. Blur stays where something does pass behind:
+   glass-overlay (dialogs, menus, sheets, toasts) and glass-bar (header, status bar, tab bar, sticky heads). */
+@utility glass {
+  background-color: transparent;
+}
+/* Menus, popovers, selects, dialogs, sheets and toasts: darker glass, so text stays crisp over anything. */
+@utility glass-overlay {
+  /* See-through enough that the page reads as blurred light behind the card (the scrim no longer blurs). */
+  /* 6 Dec: the page's own black, not a blue-grey (22,22,25 composited to about #1c1e23 over the dimmed page). */
+  background-color: rgba(10, 10, 10, 0.6);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(32px) saturate(180%);
+}
+/* Header, status bar, phone tab bar: see-through enough that content blurs as it scrolls under them. */
+@utility glass-bar {
+  background-color: rgba(10, 10, 10, 0.55);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
 }

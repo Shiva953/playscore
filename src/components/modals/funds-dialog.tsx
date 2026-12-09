@@ -79,7 +79,7 @@ function Deposit() {
         </div>
       ) : null}
 
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-2xl bg-raised/50 px-4 py-3 text-[0.8125rem]">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-2xl border border-edge px-4 py-3 text-[0.84375rem]">
         <dt className="text-soft">Network</dt>
         <dd className="text-right text-ink">Solana devnet</dd>
         <dt className="text-soft">Token</dt>
@@ -93,10 +93,10 @@ function Deposit() {
 
       <Arriving amount={cash.arriving} />
 
-      <div className="flex items-center justify-between gap-3 rounded-2xl bg-raised/50 p-3 pl-4">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-edge p-3 pl-4">
         <span className="flex min-w-0 flex-col">
-          <span className="text-[0.8125rem] font-medium text-ink">Devnet test USDC</span>
-          <span className="text-xs text-soft">1,000 at a time. Not real money</span>
+          <span className="text-[0.84375rem] font-medium text-ink">Devnet test USDC</span>
+          <span className="text-[0.78125rem] text-soft">1,000 at a time. Not real money</span>
         </span>
         <ActionButton variant="secondary" size="sm" className="shrink-0" onClick={() => faucet.mutate(1_000, { onSettled: () => void refetch() })} phase={faucetPhase} pending="Minting" success="1,000 added" error="Try again">
           <Droplets className="size-3.5" aria-hidden="true" />
@@ -114,7 +114,7 @@ function Arriving({ amount }: { amount: number }) {
   const auto = useUi((s) => s.autoAdd);
   if (!(amount >= 0.01) || !auto) return null;
   return (
-    <p role="status" className="flex items-center gap-2 rounded-2xl bg-up-tint/40 px-4 py-3 text-[0.8125rem] text-ink">
+    <p role="status" className="flex items-center gap-2 rounded-2xl bg-up-tint/40 px-4 py-3 text-[0.84375rem] text-ink">
       {amount >= AUTO_ADD_MIN ? (
         <>
           <Spinner className="size-3.5 text-up" />
@@ -140,24 +140,24 @@ function HowItWorks({ wallet, trading }: { wallet: number | undefined; trading: 
   const w = wallet ?? 0;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="-mt-1">
-      <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 rounded-lg py-1 text-[0.8125rem] text-soft transition-colors duration-150 hover:text-ink focus-visible:text-ink">
+      <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 rounded-lg py-1 text-[0.84375rem] text-soft transition-colors duration-150 hover:text-ink focus-visible:text-ink">
         How deposits work
         <ChevronDown className={cn("size-4 transition-transform duration-200", open && "rotate-180")} aria-hidden="true" />
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-3 pt-2">
-        <p className="text-[0.8125rem] leading-relaxed text-soft">
+        <p className="text-[0.84375rem] leading-relaxed text-soft">
           This address is your own Solana wallet, made when you signed in. USDC that arrives is moved into your trading balance in the score program, so trades fill instantly instead of waiting for a Solana transaction each time. Withdraw takes it back out in seconds, and score pays every network fee.
         </p>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[0.8125rem]">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[0.84375rem]">
           <dt className="text-soft">Ready to trade</dt>
           <dd className="num text-right text-ink">{formatUsd(trading)}</dd>
           <dt className="text-soft">In your wallet</dt>
           <dd className="num flex justify-end text-right text-ink">{wallet === undefined ? <Skeleton className="h-4 w-14" /> : formatUsd(w)}</dd>
         </dl>
-        <label className="flex items-start justify-between gap-4 text-[0.8125rem]">
+        <label className="flex items-start justify-between gap-4 text-[0.84375rem]">
           <span className="flex flex-col gap-0.5">
             <span className="font-medium text-ink">Add deposits automatically</span>
-            <span className="text-xs text-soft">When off, USDC stays in your wallet until you move it</span>
+            <span className="text-[0.78125rem] text-soft">When off, USDC stays in your wallet until you move it</span>
           </span>
           <Switch checked={auto} onCheckedChange={setAuto} className="mt-0.5" aria-label="Add deposits automatically" />
         </label>
@@ -210,14 +210,14 @@ function Withdraw({ initial, onDone }: { initial?: number; onDone: () => void })
         <div className="flex items-center gap-3">
           <CheckDraw ring className="size-9 text-up" />
           <div className="flex min-w-0 flex-col">
-            <span className="text-sm text-soft">Sent</span>
+            <span className="text-[0.90625rem] text-soft">Sent</span>
             <span className="fig fig-prop flex items-center gap-2 text-[2.125rem] leading-[1.06] text-ink">
               <UsdcIcon className="size-6" />
               {formatUsd(sent.amount).replace("$", "")}
             </span>
           </div>
         </div>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-2xl bg-raised/50 px-4 py-3 text-[0.8125rem]">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-2xl border border-edge px-4 py-3 text-[0.84375rem]">
           <dt className="text-soft">To</dt>
           <dd className="mono-id text-right text-ink" title={sent.to}>
             {shortAddress(sent.to, 6)}
@@ -226,7 +226,7 @@ function Withdraw({ initial, onDone }: { initial?: number; onDone: () => void })
           <dd className="text-right text-ink">Paid by score</dd>
         </dl>
         <div className="flex items-center justify-between gap-3">
-          {sent.signature ? <OrbLink signature={sent.signature} className="text-[0.8125rem]" /> : <span />}
+          {sent.signature ? <OrbLink signature={sent.signature} className="text-[0.84375rem]" /> : <span />}
           <Button onClick={onDone}>Done</Button>
         </div>
       </div>
@@ -237,28 +237,28 @@ function Withdraw({ initial, onDone }: { initial?: number; onDone: () => void })
     const phase = sent ? "success" : withdraw.status === "pending" ? "pending" : withdraw.status === "error" ? "error" : "idle";
     return (
       <div className="step-in flex flex-col gap-4">
-        <div className="flex flex-col gap-3 rounded-2xl bg-raised/50 p-4">
+        <div className="flex flex-col gap-3 rounded-2xl border border-edge p-4">
           <span className="flex flex-col gap-1">
-            <span className="text-xs text-soft">You&apos;re sending</span>
+            <span className="text-[0.78125rem] text-soft">You&apos;re sending</span>
             <span className="fig fig-prop flex items-center gap-2 text-[1.75rem] leading-none text-ink">
               <UsdcIcon className="size-5" />
               {formatUsd(amount).replace("$", "")}
             </span>
           </span>
           <span className="flex flex-col gap-1">
-            <span className="text-xs text-soft">To</span>
-            <code className="mono-id text-[0.8125rem] leading-snug break-all text-ink">{dest}</code>
+            <span className="text-[0.78125rem] text-soft">To</span>
+            <code className="mono-id text-[0.84375rem] leading-snug break-all text-ink">{dest}</code>
           </span>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-rule pt-3 text-[0.8125rem]">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 border-t border-rule pt-3 text-[0.84375rem]">
             <dt className="text-soft">Network fee</dt>
             <dd className="text-right text-ink">Paid by score</dd>
             <dt className="text-soft">Arrives</dt>
             <dd className="text-right text-ink">In a few seconds</dd>
           </dl>
         </div>
-        <p className="text-xs text-soft">Sends on Solana can&apos;t be undone. Check the address: the first and last few characters should match.</p>
+        <p className="text-[0.78125rem] text-soft">Sends on Solana can&apos;t be undone. Check the address: the first and last few characters should match.</p>
         {withdraw.isPending ? (
-          <p className="step-in text-[0.8125rem] text-soft" role="status">
+          <p className="step-in text-[0.84375rem] text-soft" role="status">
             Taking it out of your cash and sending it on Solana. This usually takes a few seconds.
           </p>
         ) : null}
@@ -284,34 +284,34 @@ function Withdraw({ initial, onDone }: { initial?: number; onDone: () => void })
   return (
     <div className="step-in flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <label htmlFor="funds-to" className="text-[0.8125rem] text-soft">
+        <label htmlFor="funds-to" className="text-[0.84375rem] text-soft">
           To
         </label>
         <Input id="funds-to" placeholder="Solana address" value={to} onChange={(e) => setTo(e.target.value)} className="mono-id h-12" aria-invalid={badAddress} autoComplete="off" spellCheck={false} autoFocus />
-        {badAddress ? <p className="text-xs text-down">{own ? "That's your own deposit address." : "That isn't a Solana address."}</p> : null}
+        {badAddress ? <p className="text-[0.78125rem] text-down">{own ? "That's your own deposit address." : "That isn't a Solana address."}</p> : null}
       </div>
 
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3">
-          <label htmlFor="funds-amount" className="text-[0.8125rem] text-soft">
+          <label htmlFor="funds-amount" className="text-[0.84375rem] text-soft">
             Amount
           </label>
-          <span className={cn("num text-xs", tooMuch ? "text-down" : "text-soft")} aria-live="polite">
+          <span className={cn("num text-[0.78125rem]", tooMuch ? "text-down" : "text-soft")} aria-live="polite">
             {cash.loading ? <Skeleton className="h-3 w-24" /> : `${formatUsd(available)} available`}
           </span>
         </div>
         <div className="relative">
           <Input id="funds-amount" inputMode="decimal" placeholder="0.00" value={raw} onChange={(e) => setRaw(e.target.value)} className="num h-12 pr-16 text-lg" aria-invalid={tooMuch} autoComplete="off" />
-          <button type="button" onClick={() => setRaw(String(available))} disabled={!(available > 0)} className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full bg-raised px-2 py-0.5 text-xs font-medium text-soft transition-colors duration-150 hover:text-ink disabled:opacity-40">
+          <button type="button" onClick={() => setRaw(String(available))} disabled={!(available > 0)} className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full ring-1 ring-inset ring-edge px-2 py-0.5 text-[0.78125rem] font-medium text-soft transition-colors duration-150 hover:text-ink disabled:opacity-40">
             Max
           </button>
         </div>
       </div>
 
       {tooMuch && cash.inOrders >= 0.01 ? (
-        <p className="text-xs text-soft">Another {formatUsd(cash.inOrders)} is held in open buy orders. Cancel them to withdraw it.</p>
+        <p className="text-[0.78125rem] text-soft">Another {formatUsd(cash.inOrders)} is held in open buy orders. Cancel them to withdraw it.</p>
       ) : amount > 0 && amount < 1 ? (
-        <p className="text-xs text-soft">Withdrawals start at $1.</p>
+        <p className="text-[0.78125rem] text-soft">Withdrawals start at $1.</p>
       ) : null}
 
       <Button size="lg" onClick={() => setReview(true)} disabled={!ready}>

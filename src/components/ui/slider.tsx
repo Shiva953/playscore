@@ -1,60 +1,43 @@
 "use client"
 
 import * as React from "react"
-import { cn } from "@/lib/utils"
-import { Slider as SliderPrimitive } from "radix-ui"
+import {
+  Slider as SliderPrimitive,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from "@ui-sdk/react/slider"
+import { withClass } from "@/lib/utils"
 
+/** One thumb. The thumb is the slider and the root a group around it, so both take the accessible name. */
 function Slider({
   className,
-  defaultValue,
-  value,
-  min = 0,
-  max = 100,
   "aria-label": ariaLabel,
+  onValueChange,
   ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root>) {
-  // The thumb carries role="slider", so the accessible name belongs there, not on the root.
-  const _values = React.useMemo(
-    () =>
-      Array.isArray(value)
-        ? value
-        : Array.isArray(defaultValue)
-          ? defaultValue
-          : [min, max],
-    [value, defaultValue, min, max]
-  )
-
+}: Omit<React.ComponentProps<typeof SliderPrimitive>, "value" | "defaultValue" | "onValueChange"> & {
+  value?: number
+  defaultValue?: number
+  onValueChange?: (value: number) => void
+}) {
   return (
-    <SliderPrimitive.Root
-      data-slot="slider"
-      defaultValue={defaultValue}
-      value={value}
-      min={min}
-      max={max}
-      className={cn(
-        "relative flex w-full touch-none items-center select-none data-disabled:opacity-50 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
-        className
-      )}
+    <SliderPrimitive
+      aria-label={ariaLabel}
+      className={withClass("relative flex w-full touch-none items-center select-none data-disabled:opacity-50", className)}
+      onValueChange={onValueChange ? (v) => onValueChange(Array.isArray(v) ? (v[0] ?? 0) : v) : undefined}
       {...props}
     >
-      <SliderPrimitive.Track
-        data-slot="slider-track"
-        className="relative grow overflow-hidden rounded-full bg-raised data-horizontal:h-1.5 data-horizontal:w-full data-vertical:h-full data-vertical:w-1"
-      >
-        <SliderPrimitive.Range
-          data-slot="slider-range"
-          className="absolute bg-primary select-none data-horizontal:h-full data-vertical:w-full"
-        />
-      </SliderPrimitive.Track>
-      {Array.from({ length: _values.length }, (_, index) => (
-        <SliderPrimitive.Thumb
-          data-slot="slider-thumb"
-          key={index}
-          aria-label={ariaLabel}
-          className="relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
-        />
-      ))}
-    </SliderPrimitive.Root>
+      <SliderControl className="flex h-5 w-full items-center">
+        <SliderTrack className="relative h-1.5 w-full grow rounded-full bg-raised">
+          <SliderIndicator className="absolute inset-y-0 start-(--slider-indicator-start) w-(--slider-indicator-size) rounded-full bg-primary" />
+          <SliderThumb
+            aria-label={ariaLabel}
+            className="absolute top-1/2 left-(--slider-thumb-position) block size-3 -translate-1/2 rounded-full border border-ring bg-white ring-ring/50 transition-[box-shadow] after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden data-dragging:ring-3"
+          />
+        </SliderTrack>
+      </SliderControl>
+    </SliderPrimitive>
   )
 }
 

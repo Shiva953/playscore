@@ -165,14 +165,14 @@ function Form({ player }: { player: PlayerDetail }) {
   return (
     <div className="flex flex-col gap-3">
       {player.liveScore !== null ? (
-        <p className="text-sm">
+        <p className="text-[0.90625rem]">
           This window (provisional): <span className="num font-semibold">{formatScore(player.liveScore)}</span>
         </p>
       ) : null}
       {rows.length === 0 ? (
         <EmptyState title="No matchdays yet">Scores appear here after each settled round.</EmptyState>
       ) : (
-        <div className="rounded-2xl bg-surface ring-1 ring-edge ring-inset px-5 py-2">
+        <div className="rounded-2xl glass ring-1 ring-edge ring-inset px-5 py-2">
           <Table>
             <TableHeader>
               <TableRow>
@@ -193,7 +193,7 @@ function Form({ player }: { player: PlayerDetail }) {
           </Table>
         </div>
       )}
-      <p className="text-xs text-soft">Score is 0–10 for display (10·P/(P+6)). Boards rank on raw points. Top 5 on any board get paid.</p>
+      <p className="text-[0.78125rem] text-soft">Score is 0–10 for display (10·P/(P+6)). Boards rank on raw points. Top 5 on any board get paid.</p>
     </div>
   );
 }
@@ -203,11 +203,11 @@ function Dividends({ player }: { player: PlayerDetail }) {
   const mine = (pf.data?.claimable.rows ?? []).filter((r) => r.playerId === player.id);
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm">
+      <p className="text-[0.90625rem]">
         Paid to {player.ticker} holders to date: <span className="num font-semibold">{formatUsd(player.dividendsPaid, { decimals: 0 })}</span>
       </p>
       {mine.length ? (
-        <p className="text-sm">
+        <p className="text-[0.90625rem]">
           Your claimable from {player.ticker}: <span className="num font-semibold">{formatUsd(mine.reduce((a, r) => a + r.usd, 0))}</span> (claim on
           Portfolio)
         </p>
@@ -217,7 +217,7 @@ function Dividends({ player }: { player: PlayerDetail }) {
           {player.status === "trading" ? "When this player finishes top 5 on a board, holders at kickoff share the payout." : "Dividends start after the player bonds."}
         </EmptyState>
       ) : (
-        <div className="rounded-2xl bg-surface ring-1 ring-edge ring-inset px-5 py-2">
+        <div className="rounded-2xl glass ring-1 ring-edge ring-inset px-5 py-2">
           <Table>
             <TableHeader>
               <TableRow>
@@ -240,7 +240,7 @@ function Dividends({ player }: { player: PlayerDetail }) {
           </Table>
         </div>
       )}
-      <p className="text-xs text-soft">
+      <p className="text-[0.78125rem] text-soft">
         Dividends are not guaranteed. Each round pays a share of the dividend vault, set by a controller, split across boards and then pro rata
         to tokens held at kickoff.
       </p>
@@ -252,7 +252,7 @@ function Holders({ player }: { player: PlayerDetail }) {
   if (!player.holders.length) return <EmptyState title="No holders yet">Holders appear once the launch opens.</EmptyState>;
   return (
     <div className="flex flex-col gap-2">
-      <div className="rounded-2xl bg-surface ring-1 ring-edge ring-inset px-5 py-2">
+      <div className="rounded-2xl glass ring-1 ring-edge ring-inset px-5 py-2">
         <Table>
           <TableHeader>
             <TableRow>
@@ -272,7 +272,7 @@ function Holders({ player }: { player: PlayerDetail }) {
           </TableBody>
         </Table>
       </div>
-      <p className="text-xs text-soft">Other holder names are illustrative in this demo.</p>
+      <p className="text-[0.78125rem] text-soft">Other holder names are illustrative in this demo.</p>
     </div>
   );
 }

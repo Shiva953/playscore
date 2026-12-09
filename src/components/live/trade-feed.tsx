@@ -40,12 +40,12 @@ export function TradeFeed({ playerId, limit = 12, className }: { playerId: strin
                   "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-2 py-2",
                   isNew && "feed-enter",
                   isNew && (t.side === "buy" ? "tint-up" : "tint-down"),
-                  who.mine && "bg-raised/60"
+                  who.mine && "bg-white/[0.04]"
                 )}
               >
                 <UserAvatar seed={who.seed} size={28} />
                 <div className="flex min-w-0 flex-col">
-                  <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[0.8125rem]">
+                  <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[0.84375rem]">
                     {/* The handle gives way before the ticker on a narrow screen. */}
                     <span className={cn("min-w-[3ch] shrink-[6] truncate", who.mine ? "font-semibold text-ink" : "text-soft")}>{who.label}</span>
                     <span className={cn("shrink-0", t.side === "buy" ? "text-up" : "text-down")}>{t.side === "buy" ? "bought" : "sold"}</span>
@@ -56,14 +56,14 @@ export function TradeFeed({ playerId, limit = 12, className }: { playerId: strin
                       </Link>
                     ) : null}
                   </span>
-                  <span className="fig truncate text-[0.75rem] text-faint">
+                  <span className="fig truncate text-[0.78125rem] text-faint">
                     {formatTokens(t.tokens)} at {formatPrice(t.price)}
                     {t.venue === "curve" ? " on the curve" : ""}
                   </span>
                 </div>
                 <div className="flex flex-col items-end">
-                  <span className={cn("fig text-[0.875rem]", w === "big" ? "font-semibold text-ink" : w === "mid" ? "text-ink" : "text-soft")}>{formatUsd(t.usdc)}</span>
-                  <span className="fig text-[0.75rem] text-faint">{now ? formatRelative(t.at, now) : ""}</span>
+                  <span className={cn("fig text-[0.90625rem]", w === "big" ? "font-semibold text-ink" : w === "mid" ? "text-ink" : "text-soft")}>{formatUsd(t.usdc)}</span>
+                  <span className="fig text-[0.78125rem] whitespace-nowrap text-faint">{now ? formatRelative(t.at, now) : ""}</span>
                 </div>
               </li>
             );

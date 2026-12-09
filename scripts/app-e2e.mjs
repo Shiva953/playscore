@@ -46,7 +46,7 @@ async function step(name, fn) {
   }
 }
 const shot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
-const toast = (re, timeout = 20_000) => page.locator("[data-sonner-toast]").filter({ hasText: re }).first().waitFor({ timeout });
+const toast = (re, timeout = 20_000) => page.locator("[data-slot=\"toast\"]").filter({ hasText: re }).first().waitFor({ timeout });
 const skip = () => json(`${ORACLE}/v1/admin/skip`, { method: "POST", headers: { "x-admin-token": ADMIN } });
 const round = () => json(`${ORACLE}/v1/round`);
 async function waitPhase(phase, ms = 60_000) {
@@ -157,7 +157,7 @@ await step("limit buy rests on the book, then cancel refunds it", async () => {
   await page.goto(`${BASE}/trade/${P}`);
   const panel = page.getByTestId("trade-panel");
   await panel.getByRole("tab", { name: /^Buy/ }).click();
-  await panel.getByRole("radio", { name: "Limit" }).click();
+  await panel.getByRole("radio", { name: "Limit", exact: true }).click();
   const px = (await json(`${NODE}/v1/view/markets`)).markets.find((m) => m.player === reg.ids[P]).px / 1e9;
   await panel.locator(`#lim-px-${P}`).fill((px * 0.8).toFixed(6));
   await panel.locator(`#lim-amt-${P}`).fill("20");

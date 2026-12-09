@@ -5,7 +5,7 @@ import { PrivyProvider, useLogin, useLogout, usePrivy, type User } from "@privy-
 import { toSolanaWalletConnectors, useCreateWallet, useExportWallet, useSignMessage, useSignTransaction, useWallets } from "@privy-io/react-auth/solana";
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/toast";
 import { errorMessage } from "@/lib/protocol/errors";
 import type { SignInMethod } from "@/lib/protocol/types";
 import { useSession, useSignIn, useSignOut } from "@/lib/protocol/react/hooks";

@@ -7,6 +7,7 @@ import type { PositionCode } from "@score/core";
 import { Badge } from "@/components/ui/badge";
 import { formatCountdown, formatPct } from "@/lib/format";
 import { useNow } from "@/lib/protocol/react/hooks";
+import { AnimatedNumber } from "./animated-number";
 import { cn } from "@/lib/utils";
 
 /** Change coloured by good/bad (gains lime, losses red), grey at zero. The sign lives in the text. */
@@ -32,7 +33,7 @@ export function PositionBadge({ position, className }: { position: PositionCode;
 export function Ticker({ ticker, className, chip = false }: { ticker: string; className?: string; chip?: boolean }) {
   if (chip) {
     // The ticker as the player's handle: a white chip, the most legible mark in the header.
-    return <span className={cn("inline-flex h-7 items-center rounded-full bg-ink px-2.5 text-[0.9375rem] font-semibold text-ground", className)}>${ticker}</span>;
+    return <span className={cn("inline-flex h-7 items-center rounded-full bg-ink px-2.5 text-[0.96875rem] font-semibold text-ground", className)}>${ticker}</span>;
   }
   return <span className={cn("font-semibold tracking-normal", className)}>${ticker}</span>;
 }
@@ -41,7 +42,7 @@ export function Ticker({ ticker, className, chip = false }: { ticker: string; cl
 export function PlayerTag({ id, ticker, name, position, showName = true, className }: { id: string; ticker: string; name?: string; position?: PositionCode; showName?: boolean; className?: string }) {
   return (
     <Link href={`/player/${id}`} className={cn("inline-flex min-w-0 items-center gap-2 rounded-md hover:text-ink", className)}>
-      <Ticker ticker={ticker} className="text-[0.8125rem]" />
+      <Ticker ticker={ticker} className="text-[0.84375rem]" />
       {showName && name ? <span className="truncate text-soft">{name}</span> : null}
       {position ? <PositionBadge position={position} /> : null}
     </Link>
@@ -74,9 +75,9 @@ export function Sparkline({ values, className, width = 80, height = 24 }: { valu
 export function Stat({ label, value, hint, className, size = "md" }: { label: ReactNode; value: ReactNode; hint?: ReactNode; className?: string; size?: "md" | "lg" | "xl" }) {
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
-      <span className="text-[0.75rem] text-soft">{label}</span>
+      <span className="text-[0.78125rem] text-soft">{label}</span>
       <span className={cn("fig fig-prop truncate font-semibold text-ink", size === "xl" ? "text-[2.125rem] leading-[1.18]" : size === "lg" ? "text-[1.5rem] leading-[1.33]" : "text-[1.25rem] leading-[1.4]")}>{value}</span>
-      {hint ? <span className="text-[0.75rem] text-faint">{hint}</span> : null}
+      {hint ? <span className="text-[0.78125rem] text-faint">{hint}</span> : null}
     </div>
   );
 }
@@ -113,7 +114,7 @@ export function Section({ title, action, children, className, id, description }:
           <h2 id={id ? `${id}-title` : undefined} className="text-[1.5rem] leading-[1.17] font-semibold text-ink">
             {title}
           </h2>
-          {description ? <p className="text-sm text-soft">{description}</p> : null}
+          {description ? <p className="text-[0.90625rem] text-soft">{description}</p> : null}
         </div>
         {action}
       </div>
@@ -124,7 +125,7 @@ export function Section({ title, action, children, className, id, description }:
 
 export function KeyValue({ rows, className }: { rows: [ReactNode, ReactNode][]; className?: string }) {
   return (
-    <dl className={cn("grid grid-cols-[auto_1fr] gap-x-4 text-sm", className)}>
+    <dl className={cn("grid grid-cols-[auto_1fr] gap-x-4 text-[0.90625rem]", className)}>
       {rows.map(([k, v], i) => (
         <div key={i} className="contents">
           <dt className="py-1.5 text-soft">{k}</dt>
@@ -136,15 +137,16 @@ export function KeyValue({ rows, className }: { rows: [ReactNode, ReactNode][]; 
 }
 
 /**
- * A figure that flashes up/down when it changes (colour only, safe under reduced motion)
- * and ticks to its new value over 400ms (instant under reduced motion).
+ * A live figure. It springs to each new value from the one on screen (AnimatedNumber, VALUE_SPRING), so a price
+ * or a market cap travels instead of swapping, and it tints toward the side of the move for 900ms (colour only, so
+ * the cue survives reduced motion, when the number itself jumps). The tint restarts by alternating two identical
+ * animations: remounting the node would cut the glide short. `tick` is kept for callers; every figure glides now.
  */
 export function LiveFigure({
   value,
   format,
   className,
   flash = true,
-  tick = false,
 }: {
   value: number;
   format: (n: number) => string;
@@ -153,38 +155,16 @@ export function LiveFigure({
   tick?: boolean;
 }) {
   const prev = useRef(value);
-  const [shown, setShown] = useState(value);
   const [dir, setDir] = useState<"up" | "down" | null>(null);
-  const [key, setKey] = useState(0);
+  const [n, setN] = useState(0);
   useEffect(() => {
     const from = prev.current;
     prev.current = value;
-    if (from === value) return;
-    if (flash) {
-      setDir(value > from ? "up" : "down");
-      setKey((k) => k + 1);
-    }
-    const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!tick || reduce) {
-      setShown(value);
-      return;
-    }
-    const start = performance.now();
-    let raf = 0;
-    const step = (t: number) => {
-      const k = Math.min(1, (t - start) / 400);
-      const e = 1 - Math.pow(1 - k, 4);
-      setShown(from + (value - from) * e);
-      if (k < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [value, flash, tick]);
-  return (
-    <span key={key} className={cn("fig", dir === "up" && "flash-up", dir === "down" && "flash-down", className)}>
-      {format(shown)}
-    </span>
-  );
+    if (from === value || !flash) return;
+    setDir(value > from ? "up" : "down");
+    setN((k) => k + 1);
+  }, [value, flash]);
+  return <AnimatedNumber value={value} format={format} className={cn("fig", dir && `flash-${dir}${n % 2 ? "" : "-b"}`, className)} />;
 }
 
 /** Counts up from zero once on mount (a moment, not routine feedback). Instant under reduced motion. */

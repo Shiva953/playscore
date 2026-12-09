@@ -4,7 +4,7 @@ import "./tokens.css";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MotionConfig } from "motion/react";
-import { Toaster } from "sonner";
+import { Toast, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
 import { formatUsd } from "@/lib/format";
 import { usePortfolio, useRound } from "@/lib/protocol/react/hooks";
 import { LabBar } from "@/directions/lab/lab-bar";
@@ -24,20 +24,19 @@ export function CShell({ children }: { children: React.ReactNode }) {
       <div data-fullbleed className={cn("dir-c min-h-svh", sora.variable)}>
         <Header />
         {children}
-        <Toaster
-          position="bottom-right"
-          offset={24}
-          mobileOffset={16}
-          toastOptions={{
-            unstyled: true,
-            classNames: {
-              toast: "flex w-[320px] flex-col gap-0.5 rounded-[14px] bg-[var(--c-ink)] px-4 py-3 text-white shadow-[0_12px_32px_-12px_rgba(14,17,22,0.5)]",
-              title: "text-[13px] font-semibold",
-              description: "text-[12px] text-white/70",
-              icon: "hidden",
-            },
-          }}
-        />
+        <ToastRegion
+          side="bottom"
+          align="end"
+          aria-label="Notifications"
+          className="fixed right-6 bottom-6 z-[60] h-(--toast-front-height) w-[320px] max-sm:right-4 max-sm:bottom-4"
+        >
+          {() => (
+            <Toast className="absolute inset-x-0 bottom-0 z-[calc(100-var(--toast-index))] flex h-(--toast-height) translate-y-[calc(var(--toast-index)*-8px)] flex-col gap-0.5 rounded-[14px] bg-[var(--c-ink)] px-4 py-3 text-white shadow-[0_12px_32px_-12px_rgba(14,17,22,0.5)] transition-[translate,opacity] duration-300 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-opacity">
+              <ToastTitle className="text-[13px] font-semibold" />
+              <ToastDescription className="text-[12px] text-white/70" />
+            </Toast>
+          )}
+        </ToastRegion>
         <LabBar />
       </div>
     </MotionConfig>

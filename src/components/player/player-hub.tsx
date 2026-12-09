@@ -32,9 +32,7 @@ export function PlayerHub({ id }: { id: string }) {
         <EmptyState
           title="Player not found"
           action={
-            <Button asChild variant="secondary" size="sm">
-              <Link href="/trade">Go to trading</Link>
-            </Button>
+            <Button variant="secondary" size="sm" render={<Link href="/trade" />}>Go to trading</Button>
           }
         >
           There&apos;s no player with that ID.
@@ -79,18 +77,16 @@ function TitleRow({ player: p }: { player: PlayerDetail }) {
               <StatusBadge status={p.status} progress={p.bondProgress} />
             </div>
             <h1 className="text-[1.75rem] leading-[1.1] font-semibold text-ink sm:text-[2.125rem] sm:leading-[1.06]">{p.name}</h1>
-            <p className="text-sm text-soft">
+            <p className="text-[0.90625rem] text-soft">
               {p.club}, {p.leagueName} · {p.country}, {p.age}
             </p>
-            <p className="text-sm text-ink">{finding(p)}</p>
+            <p className="text-[0.90625rem] text-ink">{finding(p)}</p>
           </div>
         </div>
         <div className="flex items-center gap-3 pt-1">
           <PlayerStepper id={p.id} />
           {p.status === "trading" ? (
-            <Button asChild variant="secondary" size="sm">
-              <Link href={`/trade/${p.id}`}>Open in terminal</Link>
-            </Button>
+            <Button variant="secondary" size="sm" render={<Link href={`/trade/${p.id}`} />}>Open in terminal</Button>
           ) : null}
         </div>
       </div>
@@ -116,7 +112,7 @@ function StandardLayout({ player: p }: { player: PlayerDetail }) {
           ) : p.status === "launching" ? (
             <>
               <BondingCurveChart sold={p.curve.sold} myAvgEntry={p.holding && p.holding.tokens > 0 ? p.holding.costBasis / p.holding.tokens : null} />
-              <p className="text-sm text-soft">
+              <p className="text-[0.90625rem] text-soft">
                 At $25,000 the curve closes: 70% seeds a permanent pool, 20% goes to the dividend vault, 10% to the treasury. The pool opens at{" "}
                 {formatPrice(p.curve.poolOpenPrice)}, where the curve ends.
               </p>
@@ -149,16 +145,12 @@ function PlayerStepper({ id }: { id: string }) {
   const { prev, next } = neighbours(order, id);
   if (!prev || !next) return null;
   return (
-    <div className="flex items-center rounded-full bg-surface ring-1 ring-edge ring-inset" role="group" aria-label="Switch player">
-      <Button asChild variant="ghost" size="icon-sm" aria-label="Previous player">
-        <Link href={`/player/${prev}`} scroll={false}>
-          <ChevronUp aria-hidden="true" />
-        </Link>
+    <div className="flex items-center rounded-full glass ring-1 ring-edge ring-inset" role="group" aria-label="Switch player">
+      <Button variant="ghost" size="icon-sm" aria-label="Previous player" render={<Link href={`/player/${prev}`} scroll={false} />}>
+        <ChevronUp aria-hidden="true" />
       </Button>
-      <Button asChild variant="ghost" size="icon-sm" aria-label="Next player">
-        <Link href={`/player/${next}`} scroll={false}>
-          <ChevronDown aria-hidden="true" />
-        </Link>
+      <Button variant="ghost" size="icon-sm" aria-label="Next player" render={<Link href={`/player/${next}`} scroll={false} />}>
+        <ChevronDown aria-hidden="true" />
       </Button>
     </div>
   );

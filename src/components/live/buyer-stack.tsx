@@ -28,7 +28,7 @@ export function BuyerStack({ playerId, className }: { playerId: string; classNam
     if (faces.length === 5) break;
   }
   return (
-    <div className={cn("flex items-center gap-3 text-[0.8125rem]", className)}>
+    <div className={cn("flex items-center gap-3 text-[0.84375rem]", className)}>
       {faces.length ? (
         <span className="flex -space-x-1.5" aria-hidden="true">
           {faces.map((f) => (

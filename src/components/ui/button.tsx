@@ -1,22 +1,24 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
-import { Slot } from "radix-ui"
+import { withClass } from "@/lib/utils"
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
 
 /**
- * Pills only. Primary is an inverted white pill: one per screen. `buy`/`sell` are the trade ticket's
+ * Pills only. Primary is a gold pill: one per screen. `buy`/`sell` are the trade ticket's
  * actions only, in the side's colour; nothing else uses them.
  * Press scales to 0.96 over 150ms (better-ui); never when disabled. Hover compiles under (hover: hover).
  */
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-transparent text-sm font-medium whitespace-nowrap outline-none transition-[transform,background-color,color,opacity] duration-150 ease-out-strong motion-safe:enabled:active:scale-[0.96] motion-safe:[a]:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-invalid:border-down [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-transparent text-[0.90625rem] font-medium whitespace-nowrap transition-[transform,background-color,color,opacity] duration-150 ease-out-strong motion-safe:enabled:active:scale-[0.96] motion-safe:[a]:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 aria-invalid:border-down [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-ink text-ground hover:bg-ink-hover",
-        secondary: "bg-raised text-ink hover:bg-raised-hover",
-        outline: "border-control bg-transparent text-ink hover:bg-raised",
-        ghost: "bg-transparent text-soft hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink",
+        /* The one primary action per view, in trophy gold (5 Dec): pump's mint, perpspad's yellow and fomo's
+           periwinkle all give the main action the brand's own colour; a white pill gave ours none. */
+        default: "bg-brand font-semibold text-on-brand hover:bg-brand-hover",
+        secondary: "border-edge bg-transparent text-ink hover:bg-white/[0.04]",
+        outline: "border-control bg-transparent text-ink hover:bg-white/[0.04]",
+        ghost: "bg-transparent text-soft hover:bg-white/[0.04] hover:text-ink aria-expanded:bg-white/[0.04] aria-expanded:text-ink",
         destructive: "bg-down-tint text-down hover:bg-down-tint/80",
         /* The trade ticket's two actions carry their side's colour, as on every trading app (8 Nov). */
         // Disabled keeps the side readable as a tint instead of fading the fill to mud.
@@ -26,9 +28,9 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-9 px-4",
-        xs: "h-6 gap-1 px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 px-3 text-[0.8125rem] [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-11 px-5 text-[0.9375rem]",
+        xs: "h-6 gap-1 px-2.5 text-[0.78125rem] [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-8 px-3 text-[0.84375rem] [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-11 px-5 text-[0.96875rem]",
         icon: "size-9",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
@@ -46,20 +48,13 @@ function Button({
   className,
   variant = "default",
   size = "default",
-  asChild = false,
   ...props
-}: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
-  const Comp = asChild ? Slot.Root : "button"
-
+}: React.ComponentProps<typeof ButtonPrimitive> & VariantProps<typeof buttonVariants>) {
   return (
-    <Comp
-      data-slot="button"
+    <ButtonPrimitive
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={withClass(buttonVariants({ variant, size }), className)}
       {...props}
     />
   )

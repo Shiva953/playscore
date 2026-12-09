@@ -55,9 +55,9 @@ export function MatchdayStrip({ round: r, showPool = true, className }: { round:
   return (
     <div className={cn("@container flex flex-col gap-3", className)} data-testid="matchday-strip">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="text-sm text-soft">{phaseLine(r)}</p>
+        <p className="text-[0.90625rem] text-soft">{phaseLine(r)}</p>
         {showPool ? (
-          <p className="num text-sm text-soft">
+          <p className="num text-[0.90625rem] text-soft">
             Round pool <span className={r.pool.usd >= 0.5 ? "text-brand" : "text-ink"}>{formatUsd(r.pool.usd, { decimals: 0 })}</span>
           </p>
         ) : null}
@@ -86,14 +86,16 @@ export function MatchdayStrip({ round: r, showPool = true, className }: { round:
         <span className="absolute top-2 h-5 w-0.5 rounded-full bg-ink" style={{ left: `${liveStart * 100}%` }} />
         <span className="absolute top-2 h-5 w-0.5 rounded-full bg-faint" style={{ left: `${liveEnd * 100}%` }} />
         {/* now */}
+        {/* now: moved by transform in container units (the strip is a size container), so it never re-lays out
+            the strip and never pushes past its edge */}
         <span
-          className="absolute top-[11px] size-[14px] -translate-x-1/2 rounded-full border-2 border-ground bg-brand motion-safe:transition-[left] motion-safe:duration-1000 motion-safe:ease-linear"
-          style={{ left: `${pos * 100}%` }}
+          className="absolute top-[11px] left-0 size-[14px] rounded-full border-2 border-ground bg-brand motion-safe:transition-transform motion-safe:duration-1000 motion-safe:ease-linear"
+          style={{ transform: `translateX(calc(${pos * 100}cqw - 50%))` }}
           aria-hidden="true"
         />
       </div>
       {/* Labels sit in columns sized like the zones, so they can never run into each other. */}
-      <div className="-mt-2 grid text-xs text-faint" style={{ gridTemplateColumns: `minmax(0,${ZONES.open * 100}fr) minmax(0,${ZONES.live * 100}fr) minmax(0,${ZONES.ended * 100}fr)` }}>
+      <div className="-mt-2 grid text-[0.78125rem] text-faint" style={{ gridTemplateColumns: `minmax(0,${ZONES.open * 100}fr) minmax(0,${ZONES.live * 100}fr) minmax(0,${ZONES.ended * 100}fr)` }}>
         <span className="hidden min-w-0 truncate pr-2 @md:inline">Trading open</span>
         <span className="col-start-2 flex min-w-0 justify-between gap-3">
           <span className="truncate text-ink">Snapshot · {firstSlot}</span>

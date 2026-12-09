@@ -41,12 +41,12 @@ function FeedRow({ i }: { i: number }) {
     <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2">
       <Skeleton className="size-7 rounded-full" />
       <div className="flex min-w-0 flex-col">
-        <TextBone className="text-[0.8125rem]" width={at(NAME, i)} />
-        <TextBone className="text-[0.75rem]" width={at(["w-24", "w-20", "w-28"], i)} />
+        <TextBone className="text-[0.84375rem]" width={at(NAME, i)} />
+        <TextBone className="text-[0.78125rem]" width={at(["w-24", "w-20", "w-28"], i)} />
       </div>
       <div className="flex flex-col items-end">
-        <TextBone className="text-[0.875rem]" width={at(["w-14", "w-12", "w-16"], i)} />
-        <TextBone className="text-[0.75rem]" width="w-10" />
+        <TextBone className="text-[0.90625rem]" width={at(["w-14", "w-12", "w-16"], i)} />
+        <TextBone className="text-[0.78125rem]" width="w-10" />
       </div>
     </li>
   );
@@ -71,13 +71,13 @@ export function PlayerRowBone({ i, kit = 32, className }: { i: number; kit?: num
       <span className="flex min-w-0 items-center gap-2.5">
         <KitBone size={kit} />
         <span className="flex min-w-0 flex-col">
-          <TextBone className="text-[0.8125rem]" width={at(TICK, i)} />
-          <TextBone className="text-[0.75rem]" width={at(NAME, i)} />
+          <TextBone className="text-[0.84375rem]" width={at(TICK, i)} />
+          <TextBone className="text-[0.78125rem]" width={at(NAME, i)} />
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end">
-        <TextBone className="text-[0.75rem]" width="w-14" />
-        <TextBone className="text-[0.75rem]" width="w-9" />
+        <TextBone className="text-[0.78125rem]" width="w-14" />
+        <TextBone className="text-[0.78125rem]" width="w-9" />
       </span>
     </div>
   );
@@ -138,14 +138,14 @@ function HeadlineBone() {
   return (
     <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
       <div className="flex flex-col gap-2">
-        <span className="text-[0.8125rem] leading-none text-soft">Market cap</span>
+        <span className="text-[0.84375rem] leading-none text-soft">Market cap</span>
         <div className="flex items-end gap-2.5">
           <Skeleton className="h-11 w-36 rounded-lg" />
           <Skeleton className="mb-1 h-6 w-[4.5rem] rounded-full" />
         </div>
       </div>
       <div className="flex flex-col gap-1.5">
-        <span className="text-[0.8125rem] leading-none text-soft">Price</span>
+        <span className="text-[0.84375rem] leading-none text-soft">Price</span>
         <Skeleton className="h-6 w-24" />
       </div>
     </div>
@@ -158,7 +158,7 @@ function FactsBone() {
     <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-10">
       {["24h volume", "Pool depth", "Form", "Last score"].map((label, i) => (
         <div key={label} className="flex min-w-0 flex-col gap-1">
-          <dt className="text-[0.75rem] leading-none text-faint">{label}</dt>
+          <dt className="text-[0.78125rem] leading-none text-faint">{label}</dt>
           <dd>
             <Skeleton className={cn("h-[1.125rem]", at(["w-14", "w-16", "w-8", "w-9"], i))} />
           </dd>
@@ -169,7 +169,7 @@ function FactsBone() {
 }
 
 /** Ticker chip, position and status badges, then the name: the top of a player's card. */
-function IdentityBone({ kit, name = "text-[0.875rem]" }: { kit: number; name?: string }) {
+function IdentityBone({ kit, name = "text-[0.90625rem]" }: { kit: number; name?: string }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <KitBone size={kit} />
@@ -194,42 +194,42 @@ export function TicketSkeleton({ compact = false, limit = false }: { compact?: b
       <CardContent>
         <Busy label="Loading the trade ticket" className="flex flex-col gap-4">
           <div className="flex h-11 w-full items-center rounded-full p-1 ring-1 ring-edge ring-inset">
-            <span className="flex h-full flex-1 items-center justify-center rounded-full bg-up-tint text-[1rem] font-semibold text-up">Buy</span>
-            <span className="flex h-full flex-1 items-center justify-center text-[1rem] font-semibold text-soft">Sell</span>
+            <span className="flex h-full flex-1 items-center justify-center rounded-full bg-up-tint text-[0.96875rem] font-semibold text-up">Buy</span>
+            <span className="flex h-full flex-1 items-center justify-center text-[0.96875rem] font-semibold text-soft">Sell</span>
           </div>
           {limit ? (
-            <div className="flex gap-4 text-[0.8125rem]">
+            <div className="flex gap-4 text-[0.84375rem]">
               <span className="flex h-7 items-center border-b-2 border-ink text-ink">Market</span>
               <span className="flex h-7 items-center border-b-2 border-transparent text-soft">Limit</span>
             </div>
           ) : null}
           <div className="flex flex-col gap-2">
-            <span className="text-xs text-soft">You pay</span>
+            <span className="text-[0.78125rem] text-soft">You pay</span>
             <div className="flex h-14 items-center gap-2 rounded-2xl bg-ground px-4 ring-1 ring-control">
               <span className="text-2xl text-faint">$</span>
               <span className="fig fig-prop text-[2rem] text-faint">0</span>
             </div>
             <div className="flex gap-1.5">
               {[25, 50, 100, 250].map((v) => (
-                <span key={v} className="fig flex h-9 flex-1 items-center justify-center rounded-full bg-up-tint/55 text-[0.875rem] font-medium text-up/70">
+                <span key={v} className="fig flex h-9 flex-1 items-center justify-center rounded-full bg-up-tint/55 text-[0.90625rem] font-medium text-up/70">
                   ${v}
                 </span>
               ))}
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
-            <TextBone className="text-sm" width="w-full" />
-            <TextBone className="text-sm" width="w-3/4" />
+            <TextBone className="text-[0.90625rem]" width="w-full" />
+            <TextBone className="text-[0.90625rem]" width="w-3/4" />
           </div>
           <Skeleton className="h-12 w-full rounded-full" />
           <Skeleton className="h-[62px] w-full rounded-xl" />
           <div className="flex flex-col gap-2">
             <div className="flex justify-between">
-              <TextBone className="text-sm" width="w-16" />
-              <TextBone className="text-sm" width="w-28" />
+              <TextBone className="text-[0.90625rem]" width="w-16" />
+              <TextBone className="text-[0.90625rem]" width="w-28" />
             </div>
             <Skeleton className="h-1.5 w-full rounded-full" />
-            <TextBone className="text-xs" width="w-4/5" />
+            <TextBone className="text-[0.78125rem]" width="w-4/5" />
           </div>
         </Busy>
       </CardContent>
@@ -247,7 +247,7 @@ function BookSkeleton() {
       </div>
     ));
   return (
-    <Busy label="Loading the order book" className="flex flex-col text-[0.75rem]">
+    <Busy label="Loading the order book" className="flex flex-col text-[0.78125rem]">
       <div className="grid grid-cols-[1fr_1fr_1fr] px-2 pb-1.5 text-faint">
         <span>Price</span>
         <span className="text-right">Size</span>
@@ -280,75 +280,83 @@ export function WatchlistRowsSkeleton({ rows = 12 }: { rows?: number }) {
 
 /** src/components/trade/terminal.tsx: list | chart + tabs | ticket + book. */
 export function TerminalSkeleton() {
+  // The same panes as the terminal (src/components/trade/terminal.tsx), so nothing moves when it loads.
   return (
-    <div data-fullbleed className="mx-auto flex w-full max-w-[1680px] flex-col gap-3 px-3 pt-3 pb-24 md:px-4 md:pb-6" aria-busy="true">
-      <div className="grid gap-3 lg:grid-cols-[260px_minmax(0,1fr)_320px]">
-        <Card size="sm" className="order-4 max-lg:max-h-[560px] lg:order-none lg:min-h-[640px]">
-          <CardContent className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-            <div className="flex h-9 shrink-0 items-center gap-2 rounded-full bg-ground px-3 ring-1 ring-control">
+    <div data-fullbleed data-terminal className="flex w-full flex-col pb-20 lg:h-full lg:min-h-0 lg:border-t lg:border-rule lg:pb-0" aria-busy="true">
+      <div className="flex flex-col max-lg:divide-y max-lg:divide-rule lg:grid lg:h-full lg:min-h-0 lg:grid-cols-[272px_minmax(0,1fr)_320px] lg:divide-x lg:divide-rule">
+        <div className="order-5 flex min-h-0 flex-col max-lg:h-[560px] lg:order-none">
+          <div className="flex shrink-0 flex-col gap-2 border-b border-rule p-3">
+            <div className="flex h-8 items-center gap-2 rounded-md border border-edge px-2.5">
               <Search className="size-4 shrink-0 text-faint" aria-hidden="true" />
-              <span className="text-[0.8125rem] text-faint">Search players</span>
+              <span className="text-[0.84375rem] text-faint">Search</span>
             </div>
-            <div className="flex shrink-0 gap-1">
+            <div className="flex gap-1">
               {["All", "FWD", "MID", "DEF", "GK"].map((x, i) => (
-                <span key={x} className={cn("flex h-7 flex-1 items-center justify-center rounded-full text-[0.75rem] font-semibold", i === 0 ? "bg-raised text-ink" : "text-soft")}>
+                <span key={x} className={cn("flex h-7 flex-1 items-center justify-center rounded-md text-[0.78125rem] font-semibold", i === 0 ? "bg-raised text-ink" : "text-soft")}>
                   {x}
                 </span>
               ))}
             </div>
-            <div className="grid shrink-0 grid-cols-2 gap-1.5">
-              <Skeleton className="h-8 rounded-full" />
-              <Skeleton className="h-8 rounded-full" />
+            <div className="grid grid-cols-2 gap-1.5">
+              <Skeleton className="h-7 rounded-md" />
+              <Skeleton className="h-7 rounded-md" />
             </div>
-            <Skeleton className="h-8 w-36 shrink-0 rounded-full" />
-            <ul className="-mx-1 flex min-h-0 flex-1 flex-col overflow-hidden px-1">
-              <WatchlistRowsSkeleton rows={11} />
-            </ul>
-          </CardContent>
-        </Card>
-
-        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-3">
-          <Card size="sm" className="order-1 min-w-0 lg:order-none">
-            <CardContent className="flex flex-col gap-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="w-6 max-lg:hidden" />
-                  <IdentityBone kit={48} />
-                </div>
-                <Skeleton className="h-8 w-44 rounded-full" />
-              </div>
-              <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-                <HeadlineBone />
-                <div className="flex gap-1">
-                  {["w-14", "w-16", "w-24", "w-14", "w-16"].map((w, i) => (
-                    <Skeleton key={i} className={cn("h-7 rounded-full", w)} />
-                  ))}
-                </div>
-              </div>
-              <ChartSkeleton height={380} />
-              <FactsBone />
-            </CardContent>
-          </Card>
-          <Card size="sm" className="order-3 min-w-0 lg:order-none lg:flex-1">
-            <CardContent className="flex flex-col gap-3">
-              <div className="flex h-9 items-center gap-5 text-sm font-medium text-soft">
-                <span className="text-ink">Trades</span>
-                <span>Positions</span>
-                <span>Liquidity</span>
-                <span>Open orders</span>
-              </div>
-              <FeedSkeleton rows={5} />
-            </CardContent>
-          </Card>
+            <Skeleton className="h-8 w-36 rounded-full" />
+          </div>
+          <ul className="flex min-h-0 flex-1 flex-col overflow-hidden px-1.5 pt-7">
+            <WatchlistRowsSkeleton rows={14} />
+          </ul>
         </div>
 
-        <div className="order-2 flex flex-col gap-3 lg:order-none">
-          <TicketSkeleton compact limit />
-          <Card size="sm" className="lg:flex-1">
-            <CardContent>
-              <BookSkeleton />
-            </CardContent>
-          </Card>
+        <div className="contents lg:flex lg:min-h-0 lg:min-w-0 lg:flex-col">
+          <div className="order-1 flex items-center gap-6 px-4 py-3 lg:order-none lg:h-16 lg:border-b lg:border-rule lg:py-0">
+            <IdentityBone kit={40} />
+            <Skeleton className="h-7 w-28" />
+            <div className="flex gap-6 max-lg:hidden">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="flex flex-col gap-1.5">
+                  <Skeleton className="h-3 w-14" />
+                  <Skeleton className="h-3.5 w-12" />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="order-2 flex min-h-0 flex-col lg:order-none lg:grid lg:flex-1 xl:grid-cols-[minmax(0,1fr)_288px] xl:divide-x xl:divide-rule">
+            <div className="flex min-h-0 flex-col">
+              <div className="flex h-10 shrink-0 items-center gap-2 border-y border-rule px-3 lg:border-t-0">
+                <Skeleton className="h-6 w-40 rounded-md" />
+              </div>
+              <div className="h-[300px] px-1 pt-2 lg:h-auto lg:min-h-0 lg:flex-1">
+                <ChartSkeleton className="h-full" style={{ height: "100%" }} />
+              </div>
+            </div>
+            <div className="hidden min-h-0 flex-col xl:flex">
+              <div className="flex h-10 items-center gap-5 border-b border-rule px-3 text-[0.84375rem] font-medium text-soft">
+                <span className="text-ink">Book</span>
+                <span>Trades</span>
+              </div>
+              <div className="px-2 py-3">
+                <BookSkeleton />
+              </div>
+            </div>
+          </div>
+          <div className="order-4 flex flex-col lg:order-none lg:h-[248px] lg:shrink-0 lg:border-t lg:border-rule">
+            <div className="flex h-10 items-center gap-5 border-b border-rule px-3 text-[0.84375rem] font-medium text-soft">
+              <span className="text-ink">Positions</span>
+              <span>Open orders</span>
+              <span>Liquidity</span>
+            </div>
+            <FeedSkeleton rows={3} className="px-4 py-3" />
+          </div>
+        </div>
+
+        <div className="order-3 flex flex-col lg:order-none">
+          <div className="p-4">
+            <TicketSkeleton compact limit />
+          </div>
+          <div className="border-t border-rule px-4 py-4 xl:hidden">
+            <BookSkeleton />
+          </div>
         </div>
       </div>
     </div>
@@ -372,8 +380,8 @@ export function PlayerHubSkeleton() {
               <Skeleton className={cn(pill, "w-14")} />
             </div>
             <Skeleton className="h-[1.9rem] w-56 rounded-lg sm:h-9 sm:w-72" />
-            <TextBone className="text-sm" width="w-64" />
-            <TextBone className="text-sm" width="w-52" />
+            <TextBone className="text-[0.90625rem]" width="w-64" />
+            <TextBone className="text-[0.90625rem]" width="w-52" />
           </div>
         </div>
         <div className="flex items-center gap-3 pt-1">
@@ -400,140 +408,76 @@ export function PlayerHubSkeleton() {
 
 // ---------------------------------------------------------------- portfolio
 
-function TileBone({ i }: { i: number }) {
-  return (
-    <li className="flex flex-col gap-4 rounded-2xl p-4 ring-1 ring-edge ring-inset">
-      <div className="flex items-center gap-3">
-        <KitBone size={48} />
-        <span className="flex min-w-0 flex-col">
-          <TextBone className="text-[0.9375rem]" width={at(NAME, i)} />
-          <TextBone className="text-[0.75rem]" width="w-10" />
-        </span>
-        <Skeleton className="ml-auto h-6 w-16" />
-      </div>
-      <div className="flex items-end justify-between gap-3">
-        <span className="flex flex-col gap-0.5">
-          <Skeleton className="h-7 w-24" />
-          <TextBone className="text-[0.75rem]" width="w-20" />
-        </span>
-        <span className="flex flex-col items-end gap-1">
-          <TextBone className="text-[0.9375rem]" width="w-14" />
-          <Skeleton className="h-[22px] w-16 rounded-full" />
-        </span>
-      </div>
-      <div className="flex items-center justify-between gap-2 border-t border-rule pt-3">
-        <TextBone className="text-[0.75rem]" width="w-28" />
-        <TextBone className="text-[0.75rem]" width="w-20" />
-      </div>
-    </li>
-  );
-}
 
 /** src/components/portfolio/portfolio-page.tsx: who you are, the headline figure over its line, your players. */
 export function PortfolioSkeleton() {
+  // The portfolio's two columns (src/components/portfolio/portfolio-page.tsx): the account, then the value.
   return (
-    <div className="flex flex-col gap-10" aria-busy="true">
-      <div className="flex flex-col gap-4">
-        <header className="flex items-center gap-4">
-          <Skeleton className="size-14 rounded-full" />
-          <div className="flex flex-col gap-1.5">
-            <Skeleton className="h-5 w-40" />
-            <div className="flex gap-1.5">
-              <Skeleton className={cn(pill, "w-14")} />
-              <Skeleton className={cn(pill, "w-16")} />
-              <Skeleton className={cn(pill, "w-24")} />
+    <div className="grid items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]" aria-busy="true">
+      <div className="flex flex-col gap-4 max-lg:order-2">
+        <section className="flex flex-col gap-4 rounded-2xl glass p-5 ring-1 ring-edge ring-inset">
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-12 rounded-full" />
+            <div className="flex flex-col gap-1.5">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-28" />
             </div>
           </div>
-        </header>
-        <section className="flex flex-col gap-5 rounded-2xl p-5 ring-1 ring-edge ring-inset md:p-6">
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-            <div className="flex flex-col gap-2">
-              <span className="text-[0.8125rem] text-soft">Portfolio value</span>
-              <Skeleton className="h-12 w-64 rounded-xl md:h-16 md:w-80" />
-              <TextBone className="text-[0.9375rem]" width="w-72" />
-            </div>
-            <div className="flex gap-2">
-              <Skeleton className="h-9 w-28 rounded-full" />
-              <Skeleton className="h-9 w-28 rounded-full" />
-            </div>
+          <div className="grid grid-cols-2 gap-3 border-t border-rule pt-4">
+            <Skeleton className="h-9" />
+            <Skeleton className="h-9" />
           </div>
-          <div className="flex justify-end gap-1">
-            {["1H", "24H", "7D", "All"].map((r, i) => (
-              <span key={r} className={cn("flex h-7 items-center rounded-full px-3 text-xs font-medium", i === 3 ? "bg-raised text-ink" : "text-soft")}>
-                {r}
-              </span>
-            ))}
-          </div>
-          <ChartSkeleton height={240} volume={false} />
-          <div className="flex flex-col gap-3">
-            <div className="flex h-7 gap-[2px]">
-              <Skeleton className="flex-[35] rounded-[4px]" />
-              <Skeleton className="flex-[65] rounded-[4px]" />
-            </div>
-            <div className="flex gap-5">
-              <TextBone className="text-[0.8125rem]" width="w-24" />
-              <TextBone className="text-[0.8125rem]" width="w-28" />
-            </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Skeleton className="h-9 rounded-full" />
+            <Skeleton className="h-9 rounded-full" />
           </div>
         </section>
-        <Skeleton className="h-[54px] w-full rounded-2xl" />
+        <Skeleton className="h-[88px] w-full rounded-2xl" />
+        <Skeleton className="h-[200px] w-full rounded-2xl" />
       </div>
-      <section className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-[1.5rem] leading-[1.17] font-semibold text-ink">Your players</h2>
-          <TextBone className="text-sm" width="w-40" />
-        </div>
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <TileBone key={i} i={i} />
-          ))}
-        </ul>
-      </section>
+      <div className="flex min-w-0 flex-col gap-6 max-lg:order-1">
+        <section className="flex flex-col gap-5 rounded-2xl glass p-5 ring-1 ring-edge ring-inset md:p-6">
+          <div className="flex flex-col gap-2">
+            <span className="text-[0.84375rem] text-soft">Portfolio value</span>
+            <Skeleton className="h-12 w-64 rounded-xl md:h-16 md:w-80" />
+            <TextBone className="text-[0.96875rem]" width="w-56" />
+          </div>
+          <ChartSkeleton height={240} volume={false} />
+          <div className="flex h-7 gap-[2px]">
+            <Skeleton className="flex-[35] rounded-[4px]" />
+            <Skeleton className="flex-[65] rounded-[4px]" />
+          </div>
+        </section>
+        <Skeleton className="h-[78px] w-full rounded-2xl" />
+        <section className="flex flex-col rounded-2xl glass ring-1 ring-edge ring-inset">
+          <div className="flex h-12 items-center gap-5 border-b border-rule px-5 text-[0.90625rem] font-medium text-soft">
+            <span className="text-ink">Players</span>
+            <span>Liquidity</span>
+          </div>
+          <FeedSkeleton rows={4} className="px-5 py-3" />
+        </section>
+      </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------- matchday
 
-function BoardBone({ label }: { label: string }) {
-  return (
-    <div className="flex flex-col rounded-2xl px-5 py-4 ring-1 ring-edge ring-inset">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-base font-medium text-ink">{label}</h3>
-        <TextBone className="text-xs" width="w-14" />
-      </div>
-      <ol className="mt-2 flex flex-col">
-        {[0, 1, 2].map((i) => (
-          <li key={i} className="flex items-center gap-3 py-2 text-sm">
-            <span className="num w-4 text-xs text-faint">{i + 1}</span>
-            <span className="flex min-w-0 flex-1 items-center gap-2.5">
-              <Skeleton className="size-[26px] rounded-[8px]" />
-              <TextBone width={at(NAME, i + label.length)} />
-            </span>
-            <Skeleton className="h-3 w-6" />
-            <Skeleton className="h-3 w-8" />
-          </li>
-        ))}
-      </ol>
-      <TextBone className="mt-1 text-xs" width="w-16" />
-    </div>
-  );
-}
 
 /** The matchday strip (the signature line): its track and its three labels are fixed, the times are bones. */
 export function StripSkeleton({ className }: { className?: string }) {
   return (
     <Busy label="Loading the matchday" className={cn("flex flex-col gap-3", className)}>
       <div className="flex items-baseline justify-between gap-4">
-        <TextBone className="text-sm" width="w-52" />
-        <TextBone className="text-sm" width="w-24" />
+        <TextBone className="text-[0.90625rem]" width="w-52" />
+        <TextBone className="text-[0.90625rem]" width="w-24" />
       </div>
       <div className="relative h-10">
         <div className="absolute inset-x-0 top-4 h-1 rounded-full bg-raised" />
         <span className="absolute top-2 left-[22%] h-5 w-0.5 rounded-full bg-control" />
         <span className="absolute top-2 left-[86%] h-5 w-0.5 rounded-full bg-control" />
       </div>
-      <div className="-mt-2 grid grid-cols-[22fr_64fr_14fr] text-xs text-faint">
+      <div className="-mt-2 grid grid-cols-[22fr_64fr_14fr] text-[0.78125rem] text-faint">
         <span className="max-sm:hidden">Trading open</span>
         <span className="col-start-2">Snapshot</span>
         <span className="text-right">Final</span>
@@ -544,56 +488,53 @@ export function StripSkeleton({ className }: { className?: string }) {
 
 /** src/components/matchday/matchday-page.tsx. */
 export function MatchdaySkeleton() {
+  // The matchday page (src/components/matchday/matchday-page.tsx): the scoreboard, then the boards and the feed.
   return (
-    <div className="flex flex-col gap-10" aria-busy="true">
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-8" aria-busy="true">
+      <section className="flex flex-col gap-6 rounded-2xl glass p-5 ring-1 ring-edge ring-inset md:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-5">
+          <div className="flex flex-col gap-2">
             <h1 className="flex items-center gap-2.5 text-[2rem] leading-[1.12] font-semibold text-ink">
               Matchday <Skeleton className="h-7 w-14 rounded-lg" />
             </h1>
-            <TextBone className="text-sm" width="w-80 max-w-full" />
+            <TextBone className="text-[0.90625rem]" width="w-80 max-w-full" />
           </div>
-          <TextBone className="text-sm" width="w-24" />
+          <div className="flex flex-col gap-1.5 sm:items-end">
+            <span className="text-[0.84375rem] text-soft">Round pool</span>
+            <Skeleton className="h-11 w-36 rounded-xl" />
+          </div>
         </div>
-        <Card>
-          <CardContent>
-            <StripSkeleton />
-          </CardContent>
-        </Card>
-      </div>
-      <section className="flex flex-col gap-4">
-        <h2 className="text-[1.5rem] leading-[1.17] font-semibold text-ink">Your players</h2>
+        <div className="grid grid-cols-3 gap-x-6 gap-y-4 border-y border-rule py-4 sm:grid-cols-6">
+          {["Clubs playing", "Players ranked", "Goals", "Assists", "Saves", "Cards"].map((l) => (
+            <div key={l} className="flex flex-col gap-1">
+              <span className="text-[0.78125rem] text-faint">{l}</span>
+              <Skeleton className="h-6 w-8" />
+            </div>
+          ))}
+        </div>
+        <StripSkeleton />
+      </section>
+      <section className="flex flex-col gap-3">
+        <h2 className="text-[1.375rem] leading-[1.2] font-semibold text-ink">Your players</h2>
         <Skeleton className="h-[120px] w-full rounded-2xl" />
       </section>
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
-        <section className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-[1.5rem] leading-[1.17] font-semibold text-ink">Reward boards</h2>
-            <TextBone className="text-sm" width="w-full max-w-xl" />
-          </div>
-          <div className="grid items-start gap-3 sm:grid-cols-2">
-            {["FWD", "MID", "DEF", "GK"].map((b) => (
-              <BoardBone key={b} label={b} />
-            ))}
-          </div>
-        </section>
-        <div className="flex min-w-0 flex-col gap-10">
-          <section className="flex flex-col gap-4">
-            <h2 className="text-[1.5rem] leading-[1.17] font-semibold text-ink">Live feed</h2>
-            <Skeleton className="h-[52px] w-full rounded-2xl" />
-          </section>
-          <section className="flex flex-col gap-4">
-            <h2 className="text-[1.5rem] leading-[1.17] font-semibold text-ink">Top performers</h2>
-            <div className="grid grid-cols-3 gap-px overflow-hidden rounded-2xl bg-rule">
-              {["Goals", "Assists", "Cards"].map((l) => (
-                <div key={l} className="flex flex-col gap-1 bg-surface px-4 py-3">
-                  <span className="text-[0.75rem] text-soft">{l}</span>
-                  <Skeleton className="h-7 w-8" />
-                </div>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6">
+        <section className="flex flex-col gap-3">
+          <h2 className="text-[1.375rem] leading-[1.2] font-semibold text-ink">Reward boards</h2>
+          <div className="flex flex-col rounded-2xl glass ring-1 ring-edge ring-inset">
+            <div className="flex h-11 items-center gap-5 border-b border-rule px-5 text-[0.90625rem] font-medium text-soft">
+              {["FWD", "MID", "DEF", "GK"].map((b, i) => (
+                <span key={b} className={i === 0 ? "text-ink" : undefined}>
+                  {b}
+                </span>
               ))}
             </div>
-          </section>
+            <FeedSkeleton rows={5} className="px-5 py-3" />
+          </div>
+        </section>
+        <div className="flex flex-col gap-6">
+          <Skeleton className="h-[160px] w-full rounded-2xl" />
+          <Skeleton className="h-[200px] w-full rounded-2xl" />
         </div>
       </div>
     </div>
@@ -616,21 +557,21 @@ export function LaunchFocusSkeleton() {
                 <Skeleton className={cn(pill, "w-10")} />
               </div>
               <Skeleton className="h-6 w-48" />
-              <TextBone className="text-sm" width="w-32" />
+              <TextBone className="text-[0.90625rem]" width="w-32" />
             </div>
           </div>
           <div className="flex flex-col items-start gap-1 sm:items-end">
-            <span className="text-[0.75rem] text-soft">Curve price</span>
+            <span className="text-[0.78125rem] text-soft">Curve price</span>
             <Skeleton className="h-[1.875rem] w-28 rounded-lg" />
           </div>
         </div>
         <div className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between">
-            <TextBone className="text-sm" width="w-40" />
-            <TextBone className="text-sm" width="w-8" />
+            <TextBone className="text-[0.90625rem]" width="w-40" />
+            <TextBone className="text-[0.90625rem]" width="w-8" />
           </div>
           <div className="h-1.5 w-full rounded-full bg-raised" />
-          <TextBone className="text-[0.8125rem]" width="w-80 max-w-full" />
+          <TextBone className="text-[0.84375rem]" width="w-80 max-w-full" />
         </div>
         <ChartSkeleton height={300} volume={false} />
       </div>
@@ -648,16 +589,16 @@ function LaunchCardBone({ i }: { i: number }) {
       </div>
       <span className="flex flex-col gap-0.5">
         <span className="flex items-center justify-between gap-2">
-          <TextBone className="text-[0.8125rem]" width={at(TICK, i)} />
-          <TextBone className="text-[0.8125rem]" width="w-14" />
+          <TextBone className="text-[0.84375rem]" width={at(TICK, i)} />
+          <TextBone className="text-[0.84375rem]" width="w-14" />
         </span>
         <TextBone className="text-base" width={at(NAME, i)} />
-        <TextBone className="text-xs" width="w-20" />
+        <TextBone className="text-[0.78125rem]" width="w-20" />
       </span>
       <div className="h-1.5 w-full rounded-full bg-raised" />
       <span className="flex justify-between">
-        <TextBone className="text-xs" width="w-24" />
-        <TextBone className="text-xs" width="w-6" />
+        <TextBone className="text-[0.78125rem]" width="w-24" />
+        <TextBone className="text-[0.78125rem]" width="w-6" />
       </span>
     </li>
   );
@@ -665,37 +606,27 @@ function LaunchCardBone({ i }: { i: number }) {
 
 /** src/components/launch/launch-page.tsx: the header copy is fixed, so it's already there. */
 export function LaunchSkeleton() {
+  // The launch page (src/components/launch/launch-page.tsx): the header figures, the launch in focus, the cards.
   return (
-    <div className="flex flex-col gap-10" aria-busy="true">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex max-w-[60ch] flex-col gap-1.5">
+    <div className="flex flex-col gap-8" aria-busy="true">
+      <header className="flex flex-col gap-5">
+        <div className="flex max-w-[64ch] flex-col gap-1.5">
           <h1 className="text-[2rem] leading-[1.12] font-semibold text-ink">Launch</h1>
-          <p className="text-sm text-soft">
-            Players launch on a bonding curve: the earlier you buy, the cheaper they are. Once the curve bonds, a trading pool is launched.
-          </p>
+          <p className="text-[0.90625rem] text-soft">Players launch on a bonding curve: the earlier you buy, the cheaper they are. At $25,000 raised the curve bonds and a trading pool opens.</p>
         </div>
-        <dl className="flex gap-6 text-[0.8125rem]">
-          <div className="flex flex-col gap-1">
-            <dt className="text-soft">Live now</dt>
-            <dd>
-              <Skeleton className="h-7 w-8" />
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-soft">Next launch</dt>
-            <dd>
-              <Skeleton className="h-7 w-16" />
-            </dd>
-          </div>
-        </dl>
+        <div className="grid grid-cols-2 rounded-2xl glass ring-1 ring-edge ring-inset sm:grid-cols-4">
+          {["Live now", "Raised on curves", "Bonded this week", "Next launch"].map((l) => (
+            <div key={l} className="flex flex-col gap-1.5 px-5 py-4">
+              <span className="text-[0.78125rem] text-faint">{l}</span>
+              <Skeleton className="h-6 w-16" />
+            </div>
+          ))}
+        </div>
       </header>
       <LaunchFocusSkeleton />
-      <section className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="text-base font-medium text-ink">Live launches</h2>
-          <span className="text-[0.8125rem] text-soft">Closest to bonding first</span>
-        </div>
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="flex min-w-0 flex-col gap-4">
+        <h2 className="text-[1.375rem] leading-[1.2] font-semibold text-ink">Live launches</h2>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <LaunchCardBone key={i} i={i} />
           ))}
@@ -713,7 +644,7 @@ export function ClaimSkeleton({ compact = false }: { compact?: boolean }) {
     <Busy label="Loading your dividends" className="flex flex-col gap-4">
       <div className="flex items-baseline gap-3">
         <Skeleton className="h-8 w-28 rounded-lg" />
-        <span className="text-sm text-soft">ready to claim</span>
+        <span className="text-[0.90625rem] text-soft">ready to claim</span>
       </div>
       {!compact ? (
         <ul className="flex flex-col divide-y divide-rule">
@@ -721,9 +652,9 @@ export function ClaimSkeleton({ compact = false }: { compact?: boolean }) {
             <li key={i} className="flex items-center justify-between gap-3 py-2.5">
               <span className="flex items-center gap-2.5">
                 <Skeleton className="size-6 rounded-[7px]" />
-                <TextBone className="text-sm" width={at(NAME, i)} />
+                <TextBone className="text-[0.90625rem]" width={at(NAME, i)} />
               </span>
-              <TextBone className="text-sm" width="w-32" />
+              <TextBone className="text-[0.90625rem]" width="w-32" />
             </li>
           ))}
         </ul>

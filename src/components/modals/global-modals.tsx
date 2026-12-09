@@ -31,7 +31,7 @@ function BondedDialog() {
             </DialogHeader>
             <div className="flex items-baseline gap-3">
               <TickUp value={bonded.split.pool} format={(n) => formatUsd(n, { decimals: 0 })} className="text-[2.5rem] leading-none font-medium tracking-[-0.02em] text-ink" />
-              <span className="text-sm text-soft">locked in the pool</span>
+              <span className="text-[0.90625rem] text-soft">locked in the pool</span>
             </div>
             <KeyValue
               rows={[
@@ -40,12 +40,12 @@ function BondedDialog() {
                 ["Treasury (10%)", formatUsd(bonded.split.treasury)],
               ]}
             />
-            <p className="text-sm text-soft">
+            <p className="text-[0.90625rem] text-soft">
               From now on, holders at each kickoff can earn dividends. Selling pays a tax that falls from 5% to 0.5% over 90 days of holding.
             </p>
             <DialogFooter>
-              <Button asChild onClick={() => close(null)}>
-                <Link href={`/player/${p.id}`}>Trade {p.name}</Link>
+              <Button onClick={() => close(null)} render={<Link href={`/player/${p.id}`} />}>
+                Trade {p.name}
               </Button>
             </DialogFooter>
           </>
@@ -69,12 +69,12 @@ function FullTimeDialog() {
             </DialogHeader>
             <div className="flex items-baseline gap-3">
               <TickUp value={ft.amount} format={(n) => formatUsd(n)} className="text-[2.5rem] leading-none font-medium tracking-[-0.02em] text-brand" />
-              <span className="text-sm text-soft">earned this round</span>
+              <span className="text-[0.90625rem] text-soft">earned this round</span>
             </div>
             <ClaimPanel compact onClaimed={() => close(null)} />
             <DialogFooter className="sm:justify-start">
-              <Button variant="ghost" asChild onClick={() => close(null)}>
-                <Link href="/matchday">See the results</Link>
+              <Button variant="ghost" onClick={() => close(null)} render={<Link href="/matchday" />}>
+                See the results
               </Button>
             </DialogFooter>
           </>

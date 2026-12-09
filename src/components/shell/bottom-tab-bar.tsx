@@ -17,8 +17,8 @@ const TABS = [
 export function BottomTabBar() {
   const path = usePathname();
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 bg-ground pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_var(--rule)] md:hidden">
-      <ul className="grid grid-cols-5">
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 glass-bar pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_var(--rule)] md:hidden">
+      <ul className="grid grid-cols-[repeat(5,minmax(0,1fr))]">
         {TABS.map((t) => {
           const active = path.startsWith(t.match) || (t.match === "/trade" && path.startsWith("/player"));
           const Icon = t.icon;
@@ -27,7 +27,7 @@ export function BottomTabBar() {
               <Link
                 href={t.href}
                 aria-current={active ? "page" : undefined}
-                className={cn("flex h-14 flex-col items-center justify-center gap-1 text-[0.75rem] font-medium transition-colors duration-150", active ? "text-ink" : "text-faint")}
+                className={cn("flex h-14 flex-col items-center justify-center gap-1 text-[0.78125rem] font-medium transition-colors duration-150", active ? "text-ink" : "text-faint")}
               >
                 <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
                 {t.label}
