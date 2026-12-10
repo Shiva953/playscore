@@ -2438,6 +2438,14 @@ export class ApiProtocolClient implements ProtocolClient {
       amount,
       message: "Minting test USDC to your wallet",
     });
+    // Mint and deposit run in the funds queue like every other movement, so "Add to trading" can't
+    // spend the minted USDC in between and fail the faucet's deposit (I14).
+    return this.fundsOp(() => this.faucetRun(s, amount)).finally(() => {
+      this.funding = false;
+    });
+  }
+
+  private async faucetRun(s: ScoreSigner, amount: number): Promise<TxResult> {
     try {
       const token = (await this.accessToken?.()) ?? null;
       const r = await fetch(`${this.oracle}/v1/faucet`, {
@@ -2491,8 +2499,6 @@ export class ApiProtocolClient implements ProtocolClient {
         message: err.message,
       });
       throw err;
-    } finally {
-      this.funding = false;
     }
   }
 
@@ -2698,21 +2704,9 @@ export class ApiProtocolClient implements ProtocolClient {
       landed = await this.untilFinal(r.signature, failed);
     } else {
       // A request is paid by the committer after the next batch (seconds): watch the wallet.
-      const start = await w0;
-      landed = await this.waitFor({
-        pushed: () => () => {},
-        poll: async () =>
-          (await this.walletRaw(s.address)) >= start + raw ? true : null,
-        every: 1_000,
-        timeout: 60_000,
-        failed,
-      });
+      landed = await this.walletReaches(s.address, (await w0) + raw, failed);
     }
-    if (!landed)
-      throw new ProtocolError(
-        "NETWORK",
-        "Your USDC is taking longer than usual to leave score. It will show up in your balance; try again in a minute."
-      );
+    if (!landed) throw slowPayout();
     this.emit({ type: "user" });
     timing(`withdraw (${r.mode})`, t0);
     return {
@@ -2723,6 +2717,22 @@ export class ApiProtocolClient implements ProtocolClient {
       usdc: amount,
       mode: r.mode,
     };
+  }
+
+  /** Poll the wallet until it holds at least `target` base units (a request payout landing). */
+  private walletReaches(addr: string, target: number, failed: () => ProtocolError): Promise<boolean> {
+    return this.waitFor({
+      pushed: () => () => {},
+      poll: async () => ((await this.walletRaw(addr)) >= target ? true : null),
+      every: 1_000,
+      timeout: 60_000,
+      failed,
+    });
+  }
+
+  private async untilWalletHas(addr: string, target: number): Promise<void> {
+    const ok = await this.walletReaches(addr, target, () => new ProtocolError("NETWORK", "The withdrawal request failed. Your USDC goes back to your balance when the permit expires (a few minutes)."));
+    if (!ok) throw slowPayout();
   }
 
   /** Wait until a send / pay-out transaction is final: the destination then holds the USDC. */
@@ -2849,9 +2859,12 @@ export class ApiProtocolClient implements ProtocolClient {
         // accepts a withdraw followed by the transfer that spends it), so this is one round trip; only
         // a withdrawal over the instant cap pays the wallet first and sends from there.
         if (raw > w) {
+          // Trading pays only what the wallet can't; the same transaction sends the whole amount on.
+          const need = raw - w;
           const r = await this.node
-            .withdraw(s, BigInt(raw), {
+            .withdraw(s, BigInt(need), {
               to: dest,
+              send: BigInt(raw),
               createAccount: !(await this.node
                 .get<{ exists: boolean }>(`/v1/wallet/${dest}`)
                 .then((d) => d.exists)
@@ -2868,7 +2881,10 @@ export class ApiProtocolClient implements ProtocolClient {
               usdc: amount,
             };
           }
-          await this.moveToWallet(s, raw - w, { settle: true });
+          // Over the instant cap: the node filed a request for `need`, paid to the user's own wallet
+          // after the next batch (a request can't carry the onward transfer). Wait for it, then send
+          // once. Moving it to the wallet a second time here debited trading twice (I13).
+          await this.untilWalletHas(s.address, w + need);
           return this.sendOut(s, dest, raw);
         }
         return this.sendOut(s, dest, raw);
@@ -3019,3 +3035,9 @@ export class ApiProtocolClient implements ProtocolClient {
     this.emit({ type: "session" });
   }
 }
+
+const slowPayout = () =>
+  new ProtocolError(
+    "NETWORK",
+    "Your USDC is taking longer than usual to leave score. It will show up in your balance; try again in a minute."
+  );

@@ -326,8 +326,9 @@ export class NodeApi {
    * `to` pays it straight on to another address in the same transaction (instant mode only): the
    * program pays custody → the user's own token account, then one `TransferChecked` moves it on. The
    * whole transaction reverts if either step fails, so it's all or nothing like a single send.
+   * `send` (≥ amount) sends more than the withdraw itself: the rest is already in the user's wallet.
    */
-  withdraw(signer: ScoreSigner, amount: bigint, opts: { to?: string; createAccount?: boolean; nonce?: bigint } = {}): Promise<{ mode: "instant" | "request"; signature: string }> {
+  withdraw(signer: ScoreSigner, amount: bigint, opts: { to?: string; createAccount?: boolean; nonce?: bigint; send?: bigint } = {}): Promise<{ mode: "instant" | "request"; signature: string }> {
     return this.serial(signer.address, async () => {
       const info = await this.info();
       const prep = await this.post<{ id: number; expiry: number; page: string; mode: string }>("/v1/withdraw/prepare", { amount: Number(amount), user: signer.address });
@@ -348,7 +349,7 @@ export class NodeApi {
       if (opts.to && permit.mode === "instant") {
         const dest = await ataOf(opts.to, info.usdcMint);
         if (opts.createAccount) ixs.push(getCreateAssociatedTokenIdempotentInstruction({ payer: createNoopSigner(info.relayer as Address), ata: dest, owner: opts.to as Address, mint: info.usdcMint as Address }));
-        ixs.push(getTransferCheckedInstruction({ source: await ataOf(signer.address, info.usdcMint), mint: info.usdcMint as Address, destination: dest, authority: user, amount, decimals: 6 }));
+        ixs.push(getTransferCheckedInstruction({ source: await ataOf(signer.address, info.usdcMint), mint: info.usdcMint as Address, destination: dest, authority: user, amount: opts.send ?? amount, decimals: 6 }));
       }
       const wire = await signer.signTransaction(await this.userTx(signer.address, ixs, opts.to ? 70_000 : 40_000));
       return { mode: permit.mode, signature: await this.relay(wire) };
