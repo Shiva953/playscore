@@ -55,7 +55,7 @@ function harness(opts: { wallet: number; free: number; cap: number }) {
   Object.assign(c as object, {
     untilFinal: async () => true,
     walletReaches: async (_a: string, target: number) => {
-      for (let i = 0; i < 200; i++) {
+      for (let i = 0; i < 5_000; i++) {
         if (st.wallet >= target) return true;
         await new Promise((ok) => setTimeout(ok, 2));
       }

@@ -2294,6 +2294,7 @@ export class ApiProtocolClient implements ProtocolClient {
     const ticker = PLAYERS_BY_ID[id]!.ticker;
     let maxUsdc = BigInt(Math.floor(usdc * M));
     let maxTokens = BigInt(Math.ceil(q.tokens * 1.02 * M));
+    let bought: number | null = null;
     if (mode === "zap") {
       const half = maxUsdc / 2n;
       const b = await this.node
@@ -2311,6 +2312,7 @@ export class ApiProtocolClient implements ProtocolClient {
       this.done(b.seq);
       maxUsdc -= half;
       maxTokens = BigInt(b.outcome.Traded.tokens);
+      bought = tok(b.outcome.Traded.tokens);
     }
     const r = await this.node
       .submit(s, (nonce) => ({
@@ -2325,7 +2327,21 @@ export class ApiProtocolClient implements ProtocolClient {
           minLiquidity: 0n,
         },
       }))
-      .catch((e) => rethrow(e, { ticker }));
+      .catch((e) => {
+        // Zap is two commands (I15). If the buy went through and the add didn't, say what the user
+        // now holds instead of a bare error: the tokens are theirs, and they can add them as a pair.
+        if (bought === null) rethrow(e, { ticker });
+        let err: ProtocolError;
+        try {
+          rethrow(e, { ticker });
+        } catch (x) {
+          err = x as ProtocolError;
+        }
+        throw new ProtocolError(
+          err!.code,
+          `Bought ${fmtTok(bought)} $${ticker}, but adding them to the pool failed: ${err!.message} They're in your holdings; add them as a pair to try again.`
+        );
+      });
     this.done(r.seq);
     const o = r.outcome.Liquidity;
     return {
