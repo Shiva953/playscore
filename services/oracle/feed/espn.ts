@@ -21,7 +21,14 @@ export const ESPN_COMP: Record<CompetitionCode, string> = {
   UCL: "uefa.champions",
 };
 const LEAGUES: CompetitionCode[] = ["PL", "LAL", "BUN", "SA", "L1", "ERE", "BPL", "LPO"];
-const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+/**
+ * The same public API on two hosts. `site.api` sits behind an Akamai rule that answers 403 to cloud
+ * IPs (Railway: every request refused since the cutover); `site.web.api` serves identical JSON to
+ * them. Requests go to the host that last worked and move on to the next on a refusal or an error.
+ * `ESPN_BASE` pins one.
+ */
+const HOSTS = (process.env.ESPN_BASE ? [process.env.ESPN_BASE] : ["https://site.web.api.espn.com", "https://site.api.espn.com"]).map((h) => `${h.replace(/\/+$/, "")}/apis/site/v2/sports/soccer`);
+let hostAt = 0;
 
 // ------------------------------------------------------------------ id map
 
@@ -256,26 +263,41 @@ export function windowFrom(block: { start: number; end: number }, all: readonly 
 
 // ------------------------------------------------------------------ fetching
 
-export const feedStats = { requests: 0, failures: 0, rejected: 0, lastOkAt: 0, lagMs: [] as number[] };
+export const feedStats = { requests: 0, failures: 0, rejected: 0, lastOkAt: 0, host: "", lagMs: [] as number[] };
 
-async function get(url: string): Promise<any> {
+/** GET `path` (below the soccer root): the sticky host first, then the others; 3 rounds with backoff. */
+export async function get(path: string): Promise<any> {
   feedStats.requests++;
-  for (let i = 0; ; i++) {
-    try {
-      const r = await fetch(url, { headers: { "user-agent": "score-oracle/1.0", accept: "application/json" }, signal: AbortSignal.timeout(8_000) });
-      if (r.ok) {
-        feedStats.lastOkAt = Date.now();
-        return await r.json();
+  let last: unknown = null;
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) await new Promise((ok) => setTimeout(ok, 400 * 2 ** (i - 1) + Math.random() * 300));
+    for (let k = 0; k < HOSTS.length; k++) {
+      const h = (hostAt + k) % HOSTS.length;
+      let r: Response;
+      try {
+        r = await fetch(`${HOSTS[h]}${path}`, { headers: { "user-agent": "score-oracle/1.0", accept: "application/json" }, signal: AbortSignal.timeout(8_000) });
+      } catch (e) {
+        last = e;
+        continue;
       }
-      if (r.status !== 429 && r.status < 500) throw new Error(`ESPN ${r.status}`);
-    } catch (e) {
-      if (i >= 2) {
+      if (r.ok) {
+        const j = await r.json().catch((e) => ((last = e), undefined));
+        if (j === undefined) continue;
+        hostAt = h;
+        feedStats.lastOkAt = Date.now();
+        feedStats.host = HOSTS[h]!;
+        return j;
+      }
+      last = new Error(`ESPN ${r.status} from ${new URL(HOSTS[h]!).host}`);
+      // A 404 is the same on every host (no such event); anything else may be this host's edge.
+      if (r.status === 404) {
         feedStats.failures++;
-        throw e;
+        throw last;
       }
     }
-    await new Promise((ok) => setTimeout(ok, 400 * 2 ** i + Math.random() * 300));
   }
+  feedStats.failures++;
+  throw last;
 }
 
 export function espnSource(opts: { freezeMs: number; lookaheadBlocks?: number }): Source {
@@ -285,7 +307,7 @@ export function espnSource(opts: { freezeMs: number; lookaheadBlocks?: number })
     const k = `${comp}:${date}`;
     const hit = day.get(k);
     if (hit && Date.now() - hit.at < maxAgeMs) return hit.p;
-    const p = get(`${BASE}/${ESPN_COMP[comp]}/scoreboard?dates=${date}`).then((j) => parseScoreboard(j, comp));
+    const p = get(`/${ESPN_COMP[comp]}/scoreboard?dates=${date}`).then((j) => parseScoreboard(j, comp));
     day.set(k, { at: Date.now(), p });
     p.catch(() => day.delete(k));
     return p;
@@ -326,7 +348,7 @@ export function espnSource(opts: { freezeMs: number; lookaheadBlocks?: number })
       });
     },
     async match(f) {
-      const j = await get(`${BASE}/${ESPN_COMP[f.comp]}/summary?event=${f.id.replace(/^espn:/, "")}`);
+      const j = await get(`/${ESPN_COMP[f.comp]}/summary?event=${f.id.replace(/^espn:/, "")}`);
       if (!Array.isArray(j?.rosters) && !Array.isArray(j?.keyEvents)) {
         feedStats.rejected++;
         throw new Error(`ESPN summary for ${f.id} has no rosters or events`);

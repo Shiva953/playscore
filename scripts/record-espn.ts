@@ -15,7 +15,7 @@ const flag = (k: string) => {
 const name = flag("--name") ?? `replay-${args[0]}`;
 const max = Number(flag("--max") ?? 14);
 const days = args;
-const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+const BASE = "https://site.web.api.espn.com/apis/site/v2/sports/soccer";
 const get = async (url: string) => {
   const r = await fetch(url, { headers: { "user-agent": "score-oracle/1.0", accept: "application/json" } });
   if (!r.ok) throw new Error(`${r.status} ${url}`);

@@ -836,7 +836,7 @@ Bun.serve({
             phase: r ? phaseOf(r) : null,
             stage: r?.stage ?? null,
             rounds: S.rounds.map((x) => ({ round: x.round, stage: x.stage, fixtures: x.fixtures.length, live: x.fixtures.filter((f) => f.state === "live" || f.state === "ht").length, done: x.fixtures.filter((f) => DONE.includes(f.state)).length, lockAt: x.lockAt, freezeAt: x.freezeAt })),
-            feed: { source: source.name, requests: feedStats.requests, failures: feedStats.failures, rejected: feedStats.rejected, lastOkAt: feedStats.lastOkAt || null, lagP50: lag[Math.floor(lag.length / 2)] ?? null },
+            feed: { source: source.name, requests: feedStats.requests, failures: feedStats.failures, rejected: feedStats.rejected, lastOkAt: feedStats.lastOkAt || null, host: feedStats.host || null, lagP50: lag[Math.floor(lag.length / 2)] ?? null },
             listed: Object.keys(S.listedAt).length,
             openFaucet: OPEN_FAUCET,
             neon: { ...neonStatus, outbox: S.outbox.length, dead: S.outboxDead.length },

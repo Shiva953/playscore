@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { PLAYERS, type LeagueCode } from "@score/core";
 
 const OUT = "services/oracle/feed/espn-ids.json";
-const BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+const BASE = "https://site.web.api.espn.com/apis/site/v2/sports/soccer";
 export const ESPN_LEAGUE: Record<LeagueCode, string> = { PL: "eng.1", LAL: "esp.1", BUN: "ger.1", SA: "ita.1", L1: "fra.1", ERE: "ned.1", BPL: "bel.1", LPO: "por.1" };
 
 /** Registry club name → ESPN display name, where normalising alone doesn't line them up. */
