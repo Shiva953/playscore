@@ -51,5 +51,5 @@ describe("outbox flush", () => {
       }),
       { numRuns: 60 }
     );
-  });
+  }, 20_000); // 60 runs take ~2–7 s depending on load; the 5 s default made it flaky
 });
