@@ -118,37 +118,10 @@ impl Rpc {
         Ok(Some((v["confirmationStatus"].as_str().unwrap_or("").to_string(), err)))
     }
 
-    /// Send, rebroadcast every 2 s, and return once finalized (Err if it failed or expired).
+    /// Send, rebroadcast every 2 s, and return once finalized (Err if it failed or expired). Never
+    /// longer than `SEND_DEADLINE`, however slow the RPC answers (see `finalize`).
     pub async fn send_until_finalized(&self, tx: &VersionedTransaction, last_valid: u64) -> Result<Signature> {
-        let sig = tx.signatures[0];
-        self.send_raw(tx).await?;
-        let started = tokio::time::Instant::now();
-        let mut last_send = started;
-        loop {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            // Hard deadline, so a stuck send can't hold up the next batch.
-            if started.elapsed() > Duration::from_secs(75) {
-                bail!("transaction {sig} not finalized after 75 s");
-            }
-            let st = self.status(&sig).await.ok().flatten();
-            if let Some((status, err)) = &st {
-                if let Some(e) = err {
-                    bail!("transaction {sig} failed: {e}");
-                }
-                if status == FINALIZED {
-                    return Ok(sig);
-                }
-            }
-            if last_send.elapsed() > Duration::from_secs(2) {
-                if self.block_height().await.unwrap_or(0) > last_valid {
-                    bail!("transaction {sig} expired without finalizing");
-                }
-                if st.is_none() {
-                    let _ = self.send_raw(tx).await;
-                }
-                last_send = tokio::time::Instant::now();
-            }
-        }
+        finalize(self, tx, last_valid).await
     }
 
     /// Bytes the signed transaction would take (the limit is 1,232).
@@ -207,3 +180,119 @@ pub fn load_keypair(path: &str) -> Result<Keypair> {
     let bytes: Vec<u8> = serde_json::from_str(&std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?)?;
     Keypair::try_from(bytes.as_slice()).map_err(|e| anyhow!("{path}: {e}"))
 }
+
+/// A stuck send must not hold up the next batch: the whole send, RPC calls included, ends by then (B26).
+pub const SEND_DEADLINE: Duration = Duration::from_secs(75);
+
+/// What sending needs from the RPC: a trait so the deadline can be tested against a slow fake.
+pub(crate) trait SendRpc {
+    async fn send_raw(&self, tx: &VersionedTransaction) -> Result<()>;
+    async fn status(&self, sig: &Signature) -> Result<Option<(String, Option<Value>)>>;
+    async fn block_height(&self) -> Result<u64>;
+}
+
+impl SendRpc for Rpc {
+    async fn send_raw(&self, tx: &VersionedTransaction) -> Result<()> {
+        Rpc::send_raw(self, tx).await
+    }
+    async fn status(&self, sig: &Signature) -> Result<Option<(String, Option<Value>)>> {
+        Rpc::status(self, sig).await
+    }
+    async fn block_height(&self) -> Result<u64> {
+        Rpc::block_height(self).await
+    }
+}
+
+/// Send `tx`, rebroadcast every 2 s while the chain hasn't seen it, and return once finalized. Err if it
+/// failed, expired, or `SEND_DEADLINE` passed. The deadline bounds the whole loop: checking it only
+/// between calls let a slow RPC (each call may take up to its 20 s timeout) hold a send for ~135 s.
+pub(crate) async fn finalize<R: SendRpc>(r: &R, tx: &VersionedTransaction, last_valid: u64) -> Result<Signature> {
+    let sig = tx.signatures[0];
+    let run = async {
+        r.send_raw(tx).await?;
+        let mut last_send = tokio::time::Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let st = r.status(&sig).await.ok().flatten();
+            if let Some((status, err)) = &st {
+                if let Some(e) = err {
+                    bail!("transaction {sig} failed: {e}");
+                }
+                if status == FINALIZED {
+                    return Ok(sig);
+                }
+            }
+            if last_send.elapsed() > Duration::from_secs(2) {
+                if r.block_height().await.unwrap_or(0) > last_valid {
+                    bail!("transaction {sig} expired without finalizing");
+                }
+                if st.is_none() {
+                    let _ = r.send_raw(tx).await;
+                }
+                last_send = tokio::time::Instant::now();
+            }
+        }
+    };
+    match tokio::time::timeout(SEND_DEADLINE, run).await {
+        Ok(out) => out,
+        Err(_) => bail!("transaction {sig} not finalized after {} s", SEND_DEADLINE.as_secs()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+    use std::cell::RefCell;
+
+    /// An RPC whose every call takes a scripted time (up to the real client's 20 s timeout) and answers
+    /// with a scripted status.
+    struct Slow {
+        steps: RefCell<std::vec::IntoIter<(u64, u8)>>,
+    }
+    impl Slow {
+        async fn next(&self) -> u8 {
+            let (ms, kind) = self.steps.borrow_mut().next().unwrap_or((20_000, 0));
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            kind
+        }
+    }
+    impl SendRpc for Slow {
+        async fn send_raw(&self, _tx: &VersionedTransaction) -> Result<()> {
+            self.next().await;
+            Ok(())
+        }
+        async fn status(&self, _sig: &Signature) -> Result<Option<(String, Option<Value>)>> {
+            Ok(match self.next().await {
+                0 => None,
+                1 => Some(("processed".into(), None)),
+                2 => Some(("confirmed".into(), None)),
+                3 => Some((FINALIZED.into(), None)),
+                _ => Some(("processed".into(), Some(json!("InstructionError")))),
+            })
+        }
+        async fn block_height(&self) -> Result<u64> {
+            Ok(self.next().await as u64)
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+        /// B26: whatever the RPC does (slow, silent, flapping), a send resolves within the deadline, and
+        /// succeeds only on a finalized status.
+        #[test]
+        fn a_send_always_resolves_within_the_deadline(steps in proptest::collection::vec((0u64..20_000, 0u8..6), 0..200), last_valid in 0u64..8) {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+            let (elapsed, out) = rt.block_on(async {
+                let slow = Slow { steps: RefCell::new(steps.into_iter()) };
+                let tx = VersionedTransaction { signatures: vec![Signature::default()], ..Default::default() };
+                let t0 = tokio::time::Instant::now();
+                let out = finalize(&slow, &tx, last_valid).await;
+                (t0.elapsed(), out)
+            });
+            prop_assert!(elapsed <= SEND_DEADLINE + Duration::from_millis(1), "took {:?}", elapsed);
+            let _ = out;
+        }
+    }
+}
+

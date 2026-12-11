@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b1ed5e55bc444bff130bacd88a8c8f6ad1eb9fa9ce892c4eb01b681ed27932b8 # shrinks to custody0 = 10000, cap_min = 0, cap_bps = 799, ops = [Deposit(20676), Refresh, Withdraw(255), Withdraw(2034), Pay(71), Pay(0)]

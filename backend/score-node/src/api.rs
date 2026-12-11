@@ -793,6 +793,124 @@ mod tests {
         assert!(c.fits_instant(1_500));
     }
 
+    use proptest::prelude::*;
+
+    #[derive(Debug, Clone)]
+    enum Op {
+        Withdraw(u64),
+        Pay(u8),
+        Watch,
+        Refresh,
+        Commit,
+        Deposit(u64),
+        Expire(u8),
+    }
+
+    fn op() -> impl Strategy<Value = Op> {
+        prop_oneof![
+            4 => (1u64..5_000).prop_map(Op::Withdraw),
+            4 => any::<u8>().prop_map(Op::Pay),
+            2 => Just(Op::Watch),
+            3 => Just(Op::Refresh),
+            1 => Just(Op::Commit),
+            1 => (1u64..50_000).prop_map(Op::Deposit),
+            1 => any::<u8>().prop_map(Op::Expire),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(512))]
+        /// B5: instant permits are handed out only while they fit, counting our own permits the
+        /// (finalized, lagging) view doesn't show yet. Then every one of them, paid on chain in any order,
+        /// passes the program's own exposure check (`check_exposure`), across deposits, batch commits and
+        /// a view that refreshes late. Mirrors main.rs's refresh: a hold is released when its payout is in
+        /// the view (and the watcher has logged it), or when it expired unpaid.
+        #[test]
+        fn instant_permits_always_pass_the_programs_cap(
+            custody0 in 10_000u64..1_000_000, cap_min in 0u64..5_000, cap_bps in 0u64..=2_000,
+            ops in proptest::collection::vec(op(), 1..120)
+        ) {
+            // Chain (truth): custody, payouts, committed. View: a copy taken at refresh.
+            let (mut custody, mut payout_total, mut committed, mut payout_count) = (custody0, 0u64, 0u64, 0u64);
+            let mut c = ChainCache { custody_balance: custody, cap_min, cap_bps, ..Default::default() };
+            let mut next_id = 1u64;
+            let mut open: Vec<(u64, u64)> = vec![]; // instant permits issued, not paid or expired
+            let mut paid_seq: Vec<(u64, u64)> = vec![]; // (id, seq) paid on chain
+            let mut watched: Vec<(u64, u64)> = vec![]; // paid records the engine log delivered
+            for o in ops {
+                match o {
+                    Op::Withdraw(a) => {
+                        if c.fits_instant(a) {
+                            c.hold(next_id, a, 0);
+                            open.push((next_id, a));
+                        }
+                        next_id += 1;
+                    }
+                    Op::Pay(k) if !open.is_empty() => {
+                        let (id, a) = open.remove(k as usize % open.len());
+                        // The program, at payout time (shared.rs check_exposure):
+                        let cap = cap_min.max((custody as u128 * cap_bps as u128 / 10_000) as u64);
+                        prop_assert!(payout_total - committed + a <= cap, "payout {} over the cap: unproven {} cap {}", a, payout_total - committed, cap);
+                        custody -= a.min(custody);
+                        payout_total += a;
+                        payout_count += 1;
+                        paid_seq.push((id, payout_count));
+                    }
+                    Op::Watch => watched.append(&mut paid_seq),
+                    Op::Refresh => {
+                        c.unproven_payouts = payout_total - committed;
+                        c.custody_balance = custody;
+                        c.payout_count = payout_count;
+                        watched.retain(|(id, seq)| {
+                            let shown = *seq <= payout_count;
+                            if shown { c.release(*id); }
+                            !shown
+                        });
+                    }
+                    Op::Commit => committed = payout_total,
+                    Op::Deposit(d) => custody += d,
+                    Op::Expire(k) if !open.is_empty() => {
+                        let (id, _) = open.remove(k as usize % open.len());
+                        c.release(id); // expired unpaid: can never be paid now
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        /// B4 / B14: permit ids come out unique and increasing; each is accepted once, only for the
+        /// wallet it was prepared for (or anyone, if prepared without one), and never one not handed out.
+        #[test]
+        fn permit_ids_are_single_use_and_bound_to_their_wallet(
+            ops in proptest::collection::vec((any::<bool>(), 0u8..4, 0u8..4, any::<u8>()), 1..150)
+        ) {
+            let mut c = ChainCache::default();
+            let users: Vec<[u8; 32]> = (0..4u8).map(|i| [i + 1; 32]).collect();
+            let mut next = 1u64;
+            let mut issued: std::collections::BTreeMap<u64, Option<[u8; 32]>> = Default::default();
+            let mut used = std::collections::BTreeSet::new();
+            let mut last = 0u64;
+            for (prepare, who, by, pick) in ops {
+                if prepare {
+                    let id = next;
+                    next += 1;
+                    prop_assert!(id > last);
+                    last = id;
+                    let owner = if who == 0 { None } else { Some(users[who as usize]) };
+                    c.issue(id, 1_000, owner);
+                    issued.insert(id, owner);
+                } else {
+                    let id = 1 + pick as u64 % next;
+                    let user = users[by as usize];
+                    let ok = c.take_issued(id, &user);
+                    let allowed = !used.contains(&id) && matches!(issued.get(&id), Some(None)) || issued.get(&id) == Some(&Some(user)) && !used.contains(&id);
+                    prop_assert_eq!(ok, allowed, "id {} by user {}", id, by);
+                    if ok { used.insert(id); }
+                }
+            }
+        }
+    }
+
     #[test]
     fn permit_ids_are_handed_out_and_used_once() {
         let mut c = ChainCache::default();
