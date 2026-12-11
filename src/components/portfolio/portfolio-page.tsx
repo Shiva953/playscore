@@ -441,6 +441,9 @@ function sentence(a: ActivityItem): { text: string; amount: string; tone: "up" |
       return { text: `${/sell/.test(a.detail) ? "Limit sell" : "Limit buy"} filled · ${tok} ${t}`, amount: `${/sell/.test(a.detail) ? "+" : "−"}${formatUsd(a.usdc)}`, tone: "ink" };
     case "order-cancel":
       return { text: `Cancelled a limit order${t ? ` on ${t}` : ""}`, amount: "", tone: "soft" };
+    default:
+      // A kind this build has no words for (a newer node, or an old "other" row): its own detail, never a crash.
+      return { text: (a as ActivityItem).detail || "Account activity", amount: "", tone: "soft" };
   }
 }
 

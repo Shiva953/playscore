@@ -121,8 +121,48 @@ pub struct RoundRes {
     pub credited: bool,
 }
 
-/// Activity kinds, so a snapshot can restore `Act::kind` as a `&'static str`.
-const ACT_KINDS: [&str; 6] = ["buy", "deposit", "dividend", "order", "sell", "withdraw"];
+/// Activity kinds, so a snapshot can restore `Act::kind` as a `&'static str`. Every kind `act` is given
+/// must be here (a test checks this file): a missing one came back from a snapshot as "other".
+const ACT_KINDS: [&str; 13] = [
+    "buy",
+    "claim-tokens",
+    "claim-usdc",
+    "deposit",
+    "dividend",
+    "lp-add",
+    "lp-remove",
+    "order",
+    "order-cancel",
+    "order-fill",
+    "sell",
+    "withdraw",
+    "withdraw-returned",
+];
+
+/// The kind a snapshot row had. Rows an older build saved as "other" (it knew only six kinds) get theirs
+/// back from their detail, which is written from the kind (see `apply`), so this is exact.
+fn act_kind(kind: &str, detail: &str) -> &'static str {
+    if let Some(k) = ACT_KINDS.iter().find(|k| **k == kind) {
+        return k;
+    }
+    if detail.contains("dividend taken as USDC") {
+        "claim-usdc"
+    } else if detail.contains("dividend taken as tokens") {
+        "claim-tokens"
+    } else if detail.starts_with("Added liquidity") {
+        "lp-add"
+    } else if detail.starts_with("Removed liquidity") {
+        "lp-remove"
+    } else if detail.starts_with("Limit buy filled") || detail.starts_with("Limit sell filled") {
+        "order-fill"
+    } else if detail.starts_with("Limit order cancelled") {
+        "order-cancel"
+    } else if detail.starts_with("Unused withdrawal returned") {
+        "withdraw-returned"
+    } else {
+        "other"
+    }
+}
 
 impl BorshSerialize for Act {
     fn serialize<W: std::io::Write>(&self, w: &mut W) -> std::io::Result<()> {
@@ -134,7 +174,7 @@ impl BorshDeserialize for Act {
     fn deserialize_reader<R: Read>(r: &mut R) -> std::io::Result<Self> {
         type Row = (u64, i64, String, Option<PlayerId>, i64, i64, String);
         let (seq, ts, kind, player, usdc, tokens, detail): Row = BorshDeserialize::deserialize_reader(r)?;
-        let kind = ACT_KINDS.iter().find(|k| **k == kind).copied().unwrap_or("other");
+        let kind = act_kind(&kind, &detail);
         Ok(Act { seq, ts, kind, player, usdc, tokens, detail })
     }
 }
@@ -1321,3 +1361,55 @@ fn round_milli(x: u64, curve: bool) -> u64 {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every kind this file writes, read from its own source: `a("kind", …)`.
+    fn written() -> Vec<String> {
+        let src = include_str!("views.rs").split("#[cfg(test)]").next().unwrap();
+        let mut out: Vec<String> = src.split("a(\"").skip(1).filter_map(|r| r.split('"').next()).filter(|k| k.chars().all(|c| c.is_ascii_lowercase() || c == '-')).map(String::from).collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn round_trip(kind: &'static str, detail: &str) -> &'static str {
+        let a = Act { seq: 1, ts: 2, kind, player: Some(3), usdc: 4, tokens: 5, detail: detail.into() };
+        let b: Act = borsh::from_slice(&borsh::to_vec(&a).unwrap()).unwrap();
+        b.kind
+    }
+
+    /// The portfolio crash of 11 Dec: claims, liquidity, fills, cancels and returned withdrawals came back
+    /// from a snapshot as "other", and the app had no words for it.
+    #[test]
+    fn every_activity_kind_survives_a_snapshot() {
+        let kinds = written();
+        assert!(kinds.len() >= 13, "found only {kinds:?}");
+        for k in &kinds {
+            let k: &'static str = ACT_KINDS.iter().find(|x| *x == k).unwrap_or_else(|| panic!("{k} is written but not in ACT_KINDS"));
+            assert_eq!(round_trip(k, "anything"), k);
+        }
+    }
+
+    /// Rows an older build already saved as "other" get their kind back from the detail it wrote.
+    #[test]
+    fn rows_saved_as_other_recover_their_kind() {
+        for (detail, want) in [
+            ("Round 3215 dividend taken as USDC", "claim-usdc"),
+            ("Round 3213 dividend taken as tokens (+10%)", "claim-tokens"),
+            ("Added liquidity", "lp-add"),
+            ("Removed liquidity (fees collected)", "lp-remove"),
+            ("Limit buy filled · 12.5 tokens", "order-fill"),
+            ("Limit sell filled · 3 tokens", "order-fill"),
+            ("Limit order cancelled", "order-cancel"),
+            ("Unused withdrawal returned to your balance", "withdraw-returned"),
+        ] {
+            assert_eq!(act_kind("other", detail), want, "{detail}");
+        }
+        assert_eq!(act_kind("other", "something new"), "other");
+        // A known kind is kept as it is, whatever its detail says.
+        assert_eq!(act_kind("order", "Limit buy 5 at $1.20"), "order");
+    }
+}
