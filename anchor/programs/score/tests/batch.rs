@@ -151,3 +151,29 @@ fn dividends_are_credited_only_after_their_batch_is_final() {
     claim(&mut e, u0).unwrap();
     e.seq.engine.check_invariants().unwrap();
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(128))]
+    /// B7: over any run of batches, one whose treasury figure is below the committed one is refused, any
+    /// other goes through, and the treasury account always holds exactly the last committed figure.
+    #[test]
+    fn the_treasury_never_shrinks(figures in proptest::collection::vec(0u64..400, 1..12)) {
+        let mut t = T::new();
+        let (u, ta) = t.user(1_000 * USDC);
+        t.deposit(&u, ta, 1_000 * USDC).unwrap();
+        let op = t.operator.insecure_clone();
+        let mut committed = 0u64;
+        for (i, f) in figures.into_iter().enumerate() {
+            let b = t.batch([i as u8 + 1; 32], [0; 32], 1_000 * USDC, f * USDC);
+            let r = t.commit(b, &op);
+            if f * USDC < committed {
+                proptest::prop_assert!(r.as_ref().is_err_and(|e| e.contains("TreasuryDecrease")), "treasury {} after {}: {:?}", f * USDC, committed, r);
+            } else {
+                proptest::prop_assert!(r.is_ok(), "treasury {} after {}: {:?}", f * USDC, committed, r);
+                committed = f * USDC;
+            }
+            proptest::prop_assert_eq!(t.balance(&treasury_pda()), committed);
+            proptest::prop_assert_eq!(t.state().committed_treasury, committed);
+        }
+    }
+}

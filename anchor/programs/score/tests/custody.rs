@@ -191,3 +191,93 @@ fn compute_units_stay_small() {
     println!("CU: deposit {dep}, withdraw (incl. ed25519 precompile) {wd}, commit_batch {cb}");
     assert!(dep < 40_000 && wd < 60_000 && cb < 40_000, "deposit {dep}, withdraw {wd}, commit {cb}");
 }
+
+use proptest::strategy::Strategy as _;
+
+#[derive(Debug, Clone)]
+enum CapOp {
+    Instant(u64),
+    Request(u64),
+    Commit,
+    /// Settle a recorded request, with the operator's approval or not.
+    Settle(usize, bool),
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(128))]
+    /// B10: a payout without the operator (instant, or settling a request) goes through exactly when it
+    /// fits the exposure cap as the program's state stands at that moment; one above it can only be
+    /// recorded as a request; an operator-approved settlement never uses up the users' instant room.
+    #[test]
+    fn payouts_over_the_cap_need_a_request_and_the_operator(
+        cap_min in 50u64..400, bps in 0u64..500,
+        ops in proptest::collection::vec(proptest::prop_oneof![
+            3 => (1u64..300).prop_map(CapOp::Instant),
+            2 => (1u64..600).prop_map(CapOp::Request),
+            2 => proptest::strategy::Just(CapOp::Commit),
+            3 => (proptest::prelude::any::<usize>(), proptest::prelude::any::<bool>()).prop_map(|(k, op)| CapOp::Settle(k, op)),
+        ], 1..20)
+    ) {
+        use proptest::prelude::*;
+        let mut t = T::with_limits(Limits { exposure_cap_min: cap_min * USDC, exposure_cap_bps: bps, voucher_max_ttl: 300, forced_deadline: 86_400, liveness_deadline: 3 * 86_400 });
+        let (u, ta) = t.user(20_000 * USDC);
+        t.deposit(&u, ta, 20_000 * USDC).unwrap();
+        let op = t.operator.insecure_clone();
+        let admin = t.admin.insecure_clone();
+        let mut id = 0u64;
+        let mut requests: Vec<(u64, u64, u64, bool)> = vec![]; // (id, amount, batch it was recorded in, settled)
+        let fits = |t: &T, a: u64| {
+            let s = t.state();
+            let cap = (cap_min * USDC).max((t.custody_balance() as u128 * bps as u128 / 10_000) as u64);
+            s.payout_total - s.committed_payout_total + a <= cap
+        };
+        for o in ops {
+            match o {
+                CapOp::Instant(a) => {
+                    id += 1;
+                    let expect = fits(&t, a * USDC);
+                    let r = t.withdraw(&u, ta, a * USDC, id);
+                    prop_assert_eq!(r.is_ok(), expect, "instant {}: {:?}", a, r);
+                    if let Err(e) = r { prop_assert!(e.contains("OverCap"), "{}", e); }
+                }
+                CapOp::Request(a) => {
+                    id += 1;
+                    t.request(&u, a * USDC, id).unwrap();
+                    requests.push((id, a * USDC, t.state().batch_seq, false));
+                }
+                CapOp::Commit => {
+                    let liab = t.custody_balance();
+                    let b = t.batch([t.state().batch_seq as u8 + 1; 32], [0; 32], liab, 0);
+                    t.commit(b, &op).unwrap();
+                }
+                CapOp::Settle(k, approved) if !requests.is_empty() => {
+                    let i = k % requests.len();
+                    let (rid, a, at, done) = requests[i];
+                    if done { continue; }
+                    let ready = t.state().batch_seq > at;
+                    let before = t.state();
+                    let mut s = t.settle_ix(rid, ta);
+                    let r = if approved {
+                        s.accounts.last_mut().unwrap().pubkey = op.pubkey();
+                        s.accounts.last_mut().unwrap().is_signer = true;
+                        t.send(&[s], &[&admin, &op])
+                    } else {
+                        let expect = ready && fits(&t, a);
+                        let r = t.send(&[s], &[&admin]);
+                        prop_assert_eq!(r.is_ok(), expect, "settle {} without the operator: {:?}", a, r);
+                        r
+                    };
+                    if approved { prop_assert_eq!(r.is_ok(), ready, "approved settle: {:?}", r); }
+                    if r.is_ok() {
+                        requests[i].3 = true;
+                        let after = t.state();
+                        if approved {
+                            prop_assert_eq!(after.payout_total - after.committed_payout_total, before.payout_total - before.committed_payout_total, "an approved settle used up the cap");
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}

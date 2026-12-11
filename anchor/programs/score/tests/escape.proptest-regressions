@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a642ca62d70836a52eddec7bb0f88f9ca09ae8397a8fd95a2508096e3cbff97e # shrinks to pre = [Deposit(2, 43), Deposit(0, 87), Instant(2, 1, false), Instant(0, 1, true)], post = []
+cc aedb13c440db4256b88950209f05bfa36a0fb230d2c96929865fba7b4848bb2b # shrinks to pre = [Deposit(0, 1), Force(0, 1)], post = [Serve(true)]

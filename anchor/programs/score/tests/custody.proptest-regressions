@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc eab9726c91842521e51c4e9ce9f948accfbe53b5ee5ef793edeef65ed85729bc # shrinks to cap_min = 50, bps = 0, ops = [Request(51), Request(1), Commit, Request(1), Request(1), Settle(1279320968224254856, false)]
+cc 4ac214bd8e4e3dfbf2c69f097de0810d3323408fe1abf5847f5a9783cdf2db67 # shrinks to cap_min = 50, bps = 0, ops = [Request(51), Commit, Settle(0, true)]

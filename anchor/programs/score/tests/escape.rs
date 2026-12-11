@@ -358,3 +358,151 @@ fn forced_holds_are_paid_once_in_exit_mode() {
     }
     assert_eq!(t.custody_balance(), 0);
 }
+
+#[derive(Debug, Clone)]
+enum Before {
+    Deposit(usize, u64),
+    /// Paid on-chain; `told`: the watcher reported it before the batch.
+    Instant(usize, u64, bool),
+    /// A permit the user hasn't used yet.
+    Voucher(usize, u64),
+    Force(usize, u64),
+}
+
+#[derive(Debug, Clone)]
+enum After {
+    Deposit(usize, u64),
+    UseVoucher(usize),
+    RequestVoucher(usize),
+    /// Answer the next forced request, paying its hold or not.
+    Serve(bool),
+}
+
+fn before() -> impl proptest::strategy::Strategy<Value = Before> {
+    use proptest::prelude::*;
+    prop_oneof![
+        3 => (0usize..3, 1u64..400).prop_map(|(u, a)| Before::Deposit(u, a)),
+        2 => (0usize..3, 1u64..150, any::<bool>()).prop_map(|(u, a, t)| Before::Instant(u, a, t)),
+        2 => (0usize..3, 1u64..200).prop_map(|(u, a)| Before::Voucher(u, a)),
+        1 => (0usize..3, 1u64..300).prop_map(|(u, a)| Before::Force(u, a)),
+    ]
+}
+
+fn after() -> impl proptest::strategy::Strategy<Value = After> {
+    use proptest::prelude::*;
+    prop_oneof![
+        2 => (0usize..3, 1u64..300).prop_map(|(u, a)| After::Deposit(u, a)),
+        2 => any::<usize>().prop_map(After::UseVoucher),
+        2 => any::<usize>().prop_map(After::RequestVoucher),
+        2 => any::<bool>().prop_map(After::Serve),
+    ]
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(256))]
+    /// B2 / B3: whatever happened before the last batch (deposits, instant withdrawals reported or not,
+    /// unused permits, forced requests) and after it (deposits, permits used or turned into large
+    /// requests, forced requests paid or answered unpaid), once exit mode opens and everyone exits,
+    /// every user holds exactly what they started with, custody is empty, and a second exit pays nothing.
+    #[test]
+    fn exit_mode_returns_exactly_what_each_user_put_in(
+        pre in proptest::collection::vec(before(), 1..14),
+        post in proptest::collection::vec(after(), 0..12),
+    ) {
+        const START: u64 = 3_000 * USDC;
+        let mut t = T::new();
+        let mut m = Mirror::new();
+        let users: Vec<(Keypair, Pubkey)> = (0..3).map(|_| t.user(START)).collect();
+        let free = |m: &Mirror, u: &Keypair| m.seq.engine.account(&u.pubkey().to_bytes()).free;
+        let mut next_id = 0u64;
+        let mut vouchers: Vec<(usize, u64, u64, bool)> = vec![]; // (user, amount, id, used)
+        let mut forced: Vec<(usize, u64, u64)> = vec![]; // (user, index, held)
+        let mut unreported: Vec<u64> = vec![]; // paid on-chain, not yet told to the engine (in payout order)
+        for op in pre {
+            match op {
+                Before::Deposit(u, a) => {
+                    let (k, ta) = (&users[u].0, users[u].1);
+                    if t.deposit(k, ta, a * USDC).is_ok() {
+                        m.deposit(&k.pubkey(), a * USDC);
+                    }
+                }
+                Before::Instant(u, a, told) => {
+                    let k = users[u].0.insecure_clone();
+                    if free(&m, &k) < a * USDC { continue; }
+                    next_id += 1;
+                    m.lock(&k, a * USDC, next_id);
+                    let ok = t.withdraw(&k, users[u].1, a * USDC, next_id).is_ok();
+                    if ok { unreported.push(next_id); }
+                    // The watcher reports payouts in the program's order: telling this one tells all before it.
+                    if ok && told {
+                        for id in unreported.drain(..) { m.paid(id); }
+                    }
+                    vouchers.push((u, a * USDC, next_id, ok));
+                }
+                Before::Voucher(u, a) => {
+                    let k = users[u].0.insecure_clone();
+                    if free(&m, &k) < a * USDC { continue; }
+                    next_id += 1;
+                    m.lock(&k, a * USDC, next_id);
+                    vouchers.push((u, a * USDC, next_id, false));
+                }
+                Before::Force(u, a) => {
+                    let k = users[u].0.insecure_clone();
+                    let index = forced.len() as u64 + 1;
+                    force(&mut t, &k, index, FORCED_WITHDRAW, a * USDC).unwrap();
+                    let held = match m.system(5, engine_forced(index, &k.pubkey(), FORCED_WITHDRAW, a * USDC)).unwrap() {
+                        score_engine::Outcome::Locked { amount, .. } => amount,
+                        _ => 0,
+                    };
+                    forced.push((u, index, held));
+                }
+            }
+        }
+        m.commit(&mut t);
+        let op = t.operator.insecure_clone();
+        let mut served = 0usize;
+        for o in post {
+            match o {
+                After::Deposit(u, a) => {
+                    let _ = t.deposit(&users[u].0.insecure_clone(), users[u].1, a * USDC);
+                }
+                After::UseVoucher(k) | After::RequestVoucher(k) if !vouchers.is_empty() => {
+                    let i = k % vouchers.len();
+                    let (u, a, id, used) = vouchers[i];
+                    if used { continue; }
+                    let key = users[u].0.insecure_clone();
+                    let ok = match o {
+                        After::UseVoucher(_) => t.withdraw(&key, users[u].1, a, id).is_ok(),
+                        _ => t.request(&key, a, id).is_ok(),
+                    };
+                    vouchers[i].3 = ok;
+                }
+                After::Serve(pay) if served < forced.len() => {
+                    let (u, index, held) = forced[served];
+                    let (who, ta) = (users[u].0.pubkey(), users[u].1);
+                    let ix = if pay && held > 0 { serve_ix(&t, index, &who, Some(ta), held, &op.pubkey()) } else { serve_ix(&t, index, &who, None, 0, &op.pubkey()) };
+                    t.send(&[ix], &[&op]).unwrap();
+                    served += 1;
+                }
+                _ => {}
+            }
+        }
+        t.enter_exit_mode();
+        let table = score_engine::exit::exit_table(&m.seq.engine).unwrap();
+        for (k, ta) in &users {
+            let (usdc, locks, proof) = match score_engine::exit::exit_proof(&table, &k.pubkey().to_bytes()) {
+                Some((e, p)) => (e.usdc, e.locks, p),
+                None => (0, vec![], vec![]),
+            };
+            let key = k.insecure_clone();
+            t.exit(&key, *ta, usdc, &locks, proof.clone()).map_err(|e| proptest::test_runner::TestCaseError::fail(format!("exit: {e}")))?;
+            let once = t.balance(ta);
+            proptest::prop_assert!(t.exit(&key, *ta, usdc, &locks, proof).is_err(), "a second exit went through");
+            proptest::prop_assert_eq!(t.balance(ta), once);
+        }
+        for (i, (_, ta)) in users.iter().enumerate() {
+            proptest::prop_assert_eq!(t.balance(ta), START, "user {} doesn't hold what they started with", i);
+        }
+        proptest::prop_assert_eq!(t.custody_balance(), 0);
+    }
+}
