@@ -54,6 +54,8 @@ const INITIAL_LISTED = Number(process.env.ORACLE_INITIAL_LISTED || 32);
 const FAUCET_USDC = 1_000;
 const FAUCET_MAX_PER_DAY = Number(process.env.ORACLE_FAUCET_PER_DAY || 5);
 const OPEN_FAUCET = process.env.ORACLE_OPEN_FAUCET === "1" || !privyConfigured();
+/** The operator (admin token) may use the faucet and sign-in for a test wallet with no Privy login: the app e2e on devnet. */
+const isOperator = (req: Request) => req.headers.get("x-admin-token") === ADMIN;
 const ADMIN = readFileSync(".devnet/admin-token", "utf8").trim();
 /** A real match lasts about this long from kickoff to full time (stoppage and half time included). */
 const MATCH_MS = 115 * 60_000;
@@ -717,7 +719,7 @@ async function faucet(req: Request): Promise<Response> {
   const address = String(body.address ?? "");
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return json({ error: "Bad wallet address." }, 400);
   let who = `addr:${address}`;
-  if (!OPEN_FAUCET) {
+  if (!OPEN_FAUCET && !isOperator(req)) {
     const token = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
     let user: string;
     try {
@@ -772,7 +774,7 @@ async function profile(req: Request): Promise<Response> {
   let who = `addr:${address}`;
   let wallet: string | null = B58.test(address) ? address : null;
   // Privy users are identified by their login; test wallets (open-faucet mode) by their address.
-  if (privyConfigured() && !OPEN_FAUCET) {
+  if (privyConfigured() && !OPEN_FAUCET && !isOperator(req)) {
     try {
       who = await verifyAccessToken(req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "");
     } catch {

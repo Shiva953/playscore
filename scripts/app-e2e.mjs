@@ -86,6 +86,20 @@ page.on("console", (m) => {
 page.on("pageerror", (e) => errors.push(`page crash: ${e.message.slice(0, 240)}`));
 
 console.log(`app e2e · ${BASE} · node ${NODE} · oracle ${ORACLE}`);
+// Kickoff and full time are driven through /v1/admin/skip, which only a replay feed allows: real
+// matches can't be moved. On the real feed those steps are skipped (the round machine is covered by
+// services/oracle/test/rounds.test.ts on recorded matches).
+const health = await json(`${ORACLE}/v1/health`);
+const feed = health.feed?.source ?? "replay";
+// A Privy-verified faucet (production) can't be reached by a test wallet: the test signs its faucet and
+// sign-in calls as the operator instead (admin token), which the oracle accepts in place of a Privy login.
+const operator = health.openFaucet === false ? { "x-admin-token": ADMIN } : {};
+if (operator["x-admin-token"]) {
+  for (const path of ["/v1/faucet", "/v1/profile"]) {
+    await page.route(`${ORACLE}${path}`, (route) => route.continue({ headers: { ...route.request().headers(), ...operator } }));
+  }
+}
+const roundStep = (name, fn) => (feed === "replay" ? step(name, fn) : (console.log(`      – ${name}: skipped (feed: ${feed}, real kickoffs)`), Promise.resolve()));
 const bonded = (await json(`${NODE}/v1/view/markets`)).markets;
 const reg = await json(`${ORACLE}/v1/players`);
 const byEngine = new Map(Object.entries(reg.ids).map(([k, v]) => [v, k]));
@@ -216,7 +230,7 @@ await step("USDC sent to the deposit address is added to cash on its own", async
   const { addr, free: f0 } = await balance();
   await openMoney("Deposit");
   // An outside payment: the faucet mints straight to the wallet, without the app's own deposit step.
-  const r = await json(`${ORACLE}/v1/faucet`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: addr }) });
+  const r = await json(`${ORACLE}/v1/faucet`, { method: "POST", headers: { "content-type": "application/json", ...operator }, body: JSON.stringify({ address: addr }) });
   if (!r.amount) throw new Error(`faucet: ${JSON.stringify(r)}`);
   await toast(/received\. Ready to trade/, 60_000);
   const [w, b] = await Promise.all([json(`${NODE}/v1/wallet/${addr}`), balance()]);
@@ -234,7 +248,7 @@ await step("deposit shows the wallet address and QR", async () => {
   await page.keyboard.press("Escape");
 });
 
-await step("kickoff: the snapshot counts our players", async () => {
+await roundStep("kickoff: the snapshot counts our players", async () => {
   if ((await round()).phase !== "open") {
     await skip();
     await waitPhase("open", 90_000).catch(async () => {
@@ -250,7 +264,7 @@ await step("kickoff: the snapshot counts our players", async () => {
   await shot("06-matchday-live");
 });
 
-await step("full time: dividends credited after the batch is final, then claimed", async () => {
+await roundStep("full time: dividends credited after the batch is final, then claimed", async () => {
   await skip(); // end live
   await waitPhase("ended");
   await skip(); // end freeze → RoundResult
