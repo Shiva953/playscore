@@ -121,10 +121,13 @@ await step("pages load with live data (trade, launch, matchday, docs)", async ()
 
 await step("sign in with a test wallet", async () => {
   await page.getByRole("button", { name: "Sign in" }).first().click();
-  await page.locator("#country").click();
-  await page.getByRole("option", { name: "Germany" }).click();
+  // The country question went with the redesign: one terms checkbox now (asked only where it still exists).
+  if (await page.locator("#country").count()) {
+    await page.locator("#country").click();
+    await page.getByRole("option", { name: "Germany" }).click();
+  }
   await page.locator("#terms").click();
-  await page.getByRole("button", { name: /test wallet|email, Google/ }).click();
+  await page.getByRole("button", { name: /test wallet|email, Google/ }).first().click();
   await toast(/Signed in/);
 });
 
@@ -218,7 +221,9 @@ await step("withdraw $3 from cash to a new outside address (trading → wallet �
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByText(outside).waitFor();
   await page.getByRole("button", { name: /^Send \$3\.00/ }).click();
-  await toast(/sent to/, 90_000);
+  // The dialog's own "Sent" step is the confirmation while it is open (the toast is for a closed dialog).
+  await page.getByRole("dialog").getByText("Sent", { exact: true }).first().waitFor({ timeout: 90_000 });
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   const [w1, d, b1] = await Promise.all([json(`${NODE}/v1/wallet/${addr}`), json(`${NODE}/v1/wallet/${outside}`), balance()]);
   if (d.confirmed !== 3_000_000) throw new Error(`outside got ${d.confirmed}`);
   if (f0 - b1.free < 2.999) throw new Error(`cash went ${f0} → ${b1.free}, expected −3`);
