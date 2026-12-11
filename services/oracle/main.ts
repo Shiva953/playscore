@@ -39,7 +39,9 @@ import { clubName, espnSource, feedStats, teamOf } from "./feed/espn";
 import { replaySource } from "./feed/replay";
 import { DONE, type Fixture, type Source } from "./feed/types";
 import { mintTo } from "./faucet";
+import { settleUse, takeUse } from "./faucet-ledger";
 import { privyConfigured, solanaWallets, verifyAccessToken } from "./privy";
+import { settleRound, type SettleDeps } from "./settle";
 import { RoundMachine, feedPoints, phaseOf, settlementEntries, totals, type Round } from "./rounds";
 import { Store, type OracleResult } from "./state";
 
@@ -316,42 +318,34 @@ function computeResult(round: number, entries: RankEntry[], kind: WindowKind, la
  * the saved payouts; the engine refuses a second copy (BadRound), which is checked against its counter
  * before it counts as already applied.
  */
-async function sendResult(round: number, pending: { payouts: [number, string][]; result: OracleResult }): Promise<void> {
-  const { payouts, result } = pending;
-  let resultSeq: number | null = null;
-  try {
-    resultSeq = (await node.admin(ADMIN, { RoundResult: { round, payouts: payouts.map(([p, a]) => [p, BigInt(a)] as [number, bigint]) } })).seq;
-  } catch (e: any) {
-    if (e.code !== "BadRound") throw e;
+const settleDeps: SettleDeps = {
+  admin: (cmd) => node.admin(ADMIN, cmd),
+  lastResult: async () => {
     await refreshEngine();
-    if (engineRounds.lastResult < round) throw e; // not applied: a real fault, retried next tick
-  }
-  S.results.unshift(result);
-  S.results = S.results.slice(0, 40);
-  S.outbox.push({
-    kind: "round",
-    round: result.round,
-    roundKind: result.kind === "ucl" ? 1 : 0,
-    windowLabel: result.windowLabel,
-    settledAt: result.settledAt,
-    pool: String(Math.round(result.pool * 1e6)),
-    bps: Math.round(result.bps),
-    resultSeq,
-    boards: { boards: result.boards, payouts: result.payouts, perPlayer: result.perPlayer, effectiveRate: result.effectiveRate },
-  });
-  log(`round ${round} settled: $${result.pool.toFixed(2)} to ${payouts.length} players`);
-  broadcast({ type: "settled", round, pool: result.pool });
-}
+    return engineRounds.lastResult;
+  },
+  record: (result, resultSeq) => {
+    S.results.unshift(result);
+    S.results = S.results.slice(0, 40);
+    S.outbox.push({
+      kind: "round",
+      round: result.round,
+      roundKind: result.kind === "ucl" ? 1 : 0,
+      windowLabel: result.windowLabel,
+      settledAt: result.settledAt,
+      pool: String(Math.round(result.pool * 1e6)),
+      bps: Math.round(result.bps),
+      resultSeq,
+      boards: { boards: result.boards, payouts: result.payouts, perPlayer: result.perPlayer, effectiveRate: result.effectiveRate },
+    });
+    log(`round ${result.round} settled: $${result.pool.toFixed(2)} to ${Object.keys(result.payouts).length} players`);
+    broadcast({ type: "settled", round: result.round, pool: result.pool });
+  },
+  flush: () => store.flushNow(),
+};
 
 async function settle(r: Round): Promise<void> {
-  if (!r.pending) {
-    r.pending = computeResult(r.round, settlementEntries(r), r.kind, windowLabel(r));
-    r.stage = "computed";
-    store.flushNow(); // computed
-  }
-  await sendResult(r.round, r.pending);
-  machine.remove(r);
-  store.flushNow(); // recorded
+  await settleRound(r, () => computeResult(r.round, settlementEntries(r), r.kind, windowLabel(r)), { computed: () => (r.stage = "computed"), recorded: () => machine.remove(r) }, settleDeps);
   await refreshEngine();
 }
 
@@ -369,7 +363,7 @@ async function retireSimRound(): Promise<void> {
     store.flushNow();
     return;
   }
-  if (!r.pending) {
+  const compute = () => {
     const kind = windowForRound(r.round).kind;
     const entries: RankEntry[] = [];
     for (const id of r.bondedAtKickoff ?? []) {
@@ -378,12 +372,9 @@ async function retireSimRound(): Promise<void> {
       if (!st || !pr) continue;
       entries.push({ playerId: id, position: pr.position, league: pr.league, points: scorePoints(st, pr.position, kind === "ucl" ? COEFFICIENTS.UCL : COEFFICIENTS[pr.league]), goals: st.goal ?? 0, assists: st.assist ?? 0, minutes: st.minutes, ucl: kind === "ucl" });
     }
-    r.pending = computeResult(r.round, entries, kind, `Round ${r.round} · ${dayLabel(r.kickoffAt)} (simulated)`);
-    store.flushNow();
-  }
-  await sendResult(r.round, r.pending);
-  S.round = null;
-  store.flushNow();
+    return computeResult(r.round, entries, kind, `Round ${r.round} · ${dayLabel(r.kickoffAt)} (simulated)`);
+  };
+  await settleRound(r, compute, { recorded: () => (S.round = null) }, settleDeps);
   await refreshEngine();
   log(`cutover: sim round ${r.round} settled from its recorded stats; real rounds from here`);
 }
@@ -731,24 +722,20 @@ async function faucet(req: Request): Promise<Response> {
     if (!wallets.includes(address)) return json({ error: "That wallet isn't linked to your account." }, 403);
     who = user;
   }
-  const day = Date.now() - 86_400_000;
   const rec = (S.faucet[who] ??= { total: 0, times: [] });
-  rec.times = rec.times.filter((t) => t > day);
-  if (rec.times.length >= FAUCET_MAX_PER_DAY) return json({ error: `Faucet limit reached: ${FAUCET_MAX_PER_DAY} a day. Try again tomorrow.` }, 429);
-  rec.times.push(Date.now());
+  const at = Date.now();
+  if (!takeUse(rec, at, FAUCET_MAX_PER_DAY)) return json({ error: `Faucet limit reached: ${FAUCET_MAX_PER_DAY} a day. Try again tomorrow.` }, 429);
   store.flushNow(); // counted before minting, so a crash can't hand out an extra one
   try {
     const info = await node.info();
     const signature = await mintTo(info.usdcMint, address, BigInt(FAUCET_USDC) * 1_000_000n);
-    rec.total += FAUCET_USDC;
+    settleUse(rec, at, "sent", FAUCET_USDC);
     store.touch();
     return json({ signature, amount: FAUCET_USDC });
   } catch (e: any) {
     // "Not confirmed in time" may still land, so it keeps the use; any other failure gives it back.
-    if (!/not confirmed/.test(e.message ?? "")) {
-      rec.times.pop();
-      store.touch();
-    }
+    settleUse(rec, at, /not confirmed/.test(e.message ?? "") ? "unknown" : "failed", FAUCET_USDC);
+    store.touch();
     warn(`faucet: ${e.message}`);
     return json({ error: "The faucet couldn't send right now. Try again in a minute." }, 502);
   }

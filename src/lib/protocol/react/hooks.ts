@@ -1,5 +1,6 @@
 "use client";
 
+import { cashView } from "../cash";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createElement, useMemo, useSyncExternalStore } from "react";
 import { toast } from "@/components/ui/toast";
@@ -139,10 +140,7 @@ export function useCash() {
   const pf = usePortfolio();
   const funds = useFunds();
   const c = useProtocolClient();
-  const total = pf.data?.usdc ?? 0;
-  const arriving = c.funds ? (funds.data?.wallet ?? 0) : 0;
-  const available = funds.data ? funds.data.app + funds.data.wallet : total;
-  return { total, trading: total, arriving, available, inOrders: funds.data?.inOrders ?? 0, loading: pf.isPending || (!!c.funds && funds.isPending), ready: !!pf.data };
+  return { ...cashView(pf.data?.usdc, funds.data, !!c.funds), loading: pf.isPending || (!!c.funds && funds.isPending), ready: !!pf.data };
 }
 
 /**

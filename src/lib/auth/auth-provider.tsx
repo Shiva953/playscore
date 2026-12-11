@@ -1,5 +1,6 @@
 "use client";
 
+import { GraceTimer } from "./grace";
 import { toWs } from "@/lib/solana/solana-client";
 import { PrivyProvider, useLogin, useLogout, usePrivy, type User } from "@privy-io/react-auth";
 import { toSolanaWalletConnectors, useCreateWallet, useExportWallet, useSignMessage, useSignTransaction, useWallets } from "@privy-io/react-auth/solana";
@@ -314,11 +315,17 @@ function WalletSigner() {
   // `authenticated` dips. Privy flips it false during a token refresh and whenever auth.privy.io
   // hiccups, then back to true a beat later; signing out on that first false logged people out
   // mid-session. Wait for it to stay false, and treat a still-`ready:false` Privy as "unknown".
+  const signOutRef = useRef(signOut);
   useEffect(() => {
-    if (!api || !ready || authenticated || !session.data || session.data.id.startsWith("burner:")) return;
-    const t = setTimeout(() => signOut.mutate(), PRIVY_SIGNOUT_GRACE_MS);
-    return () => clearTimeout(t);
-  }, [api, ready, authenticated, session.data, signOut]);
+    signOutRef.current = signOut;
+  }, [signOut]);
+  const grace = useRef<GraceTimer | null>(null);
+  useEffect(() => {
+    grace.current ??= new GraceTimer(PRIVY_SIGNOUT_GRACE_MS, () => signOutRef.current.mutate());
+    // Kept running across unrelated re-renders: only a moment of "signed in" starts the wait over.
+    grace.current.update(!!api && ready && !authenticated && !!session.data && !session.data.id.startsWith("burner:"));
+  }, [api, ready, authenticated, session.data]);
+  useEffect(() => () => grace.current?.cancel(), []);
 
   void walletsReady;
   return null;

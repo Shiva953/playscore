@@ -31,6 +31,7 @@ import { ApiError, NodeApi, type ScoreSigner } from "@/lib/score-api/node";
 import { addressBytes } from "@/lib/score-api/node";
 import { ProtocolError, type ProtocolErrorCode } from "../errors";
 import { applyView, type PatchableView, type ViewPatch } from "../live-patch";
+import { uniqueIds } from "./row-ids";
 import { configView } from "../mock/views";
 import { loadJson, removeKey, saveJson } from "../storage";
 import type {
@@ -1573,12 +1574,10 @@ export class ApiProtocolClient implements ProtocolClient {
     const realizedPnl = usd(u.realized);
     const points = emptyPoints();
     // One command can log several rows for the same player (claim-all across rounds), and the node's id is
-    // only seq-kind-player, so repeats get a suffix to stay unique.
-    const seenIds = new Map<string, number>();
-    const history: ActivityItem[] = u.activity.map((a) => {
-      const dup = seenIds.get(a.id) ?? 0;
-      seenIds.set(a.id, dup + 1);
-      const rowId = dup ? `${a.id}-${dup}` : a.id;
+    // only seq-kind-player, so repeats get a suffix that no other row uses.
+    const rowIds = uniqueIds(u.activity.map((a) => a.id));
+    const history: ActivityItem[] = u.activity.map((a, i) => {
+      const rowId = rowIds[i]!;
       const id = a.player != null ? this.slugs.get(a.player) : undefined;
       const kind = a.kind as ActivityKind;
       if (kind === "buy" && a.detail.startsWith("Launch"))
