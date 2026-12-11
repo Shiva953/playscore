@@ -227,6 +227,25 @@ interface OraclePlayer {
   playsThisWindow: boolean;
 }
 type OracleRound = Omit<RoundState, "my"> & { payouts: Record<string, number>; seq?: number };
+
+const EARLY_KEPT = 16;
+
+/**
+ * The round to hold once a load returns. A load can land after patches newer than it: if any patch was
+ * applied while it was in flight (so it is the same oracle, whose `seq` only grows) and the held round is
+ * past it, the held round stands; going back would undo what is already on screen (a goal vanishing
+ * for a second). Otherwise the load wins (`seq` restarts with the oracle), with any patches that
+ * arrived ahead of it chained on.
+ */
+export function settleLoad(held: OracleRound | null, loaded: OracleRound, patchedInFlight: boolean, early: ViewPatch[]): OracleRound {
+  if (held && patchedInFlight && held.round === loaded.round && (held.seq ?? 0) > (loaded.seq ?? 0)) return held;
+  let v = loaded;
+  for (const p of [...early].sort((a, b) => a.from - b.from)) {
+    const n = applyView(v as unknown as PatchableView, p);
+    if (n) v = n as unknown as OracleRound;
+  }
+  return v;
+}
 interface OracleResult {
   round: number;
   windowLabel: string;
@@ -418,6 +437,9 @@ export class ApiProtocolClient implements ProtocolClient {
   /** The round as the oracle sent it (server clock), which its patches apply to; and the clock skew. */
   private rawRound: OracleRound | null = null;
   private skew = 0;
+  /** Round patches applied so far, and ones that arrived ahead of the round held (kept for the next load). */
+  private patchesApplied = 0;
+  private early: ViewPatch[] = [];
   /** Your part of the last round read: kept so a live patch can be priced without fetching it again. */
   private myBase: { round: number; snapshotTaken: boolean; signedIn: boolean; players: Omit<RoundState["my"]["players"][number], "provisionalUsd" | "playing">[] } | null = null;
   private user: UserView | null = null;
@@ -887,6 +909,7 @@ export class ApiProtocolClient implements ProtocolClient {
 
   private async loadRound(): Promise<OracleRound> {
     const t0 = Date.now();
+    const applied0 = this.patchesApplied;
     const res = await fetch(`${this.oracle}/v1/round`);
     const r = (await res.json()) as OracleRound & { serverNow?: number };
     const serverNow = Number(res.headers.get("x-server-now")) || r.serverNow;
@@ -896,8 +919,12 @@ export class ApiProtocolClient implements ProtocolClient {
       this.skew = Math.abs(skew) > 1_000 ? skew : 0;
     }
     delete r.serverNow;
-    this.rawRound = r;
-    this.lastRound = this.deskew(r);
+    const held = settleLoad(this.rawRound, r, this.patchesApplied !== applied0, this.early);
+    // Patches chained on here count as applied: a load still in flight from before them must not undo them.
+    if (held !== this.rawRound && (held.seq ?? 0) > (r.seq ?? 0)) this.patchesApplied++;
+    this.rawRound = held;
+    this.early = [];
+    this.lastRound = this.deskew(this.rawRound);
     return this.lastRound;
   }
 
@@ -913,9 +940,12 @@ export class ApiProtocolClient implements ProtocolClient {
   private onRoundPatch(patch: ViewPatch): void {
     const next = this.rawRound ? applyView(this.rawRound as unknown as PatchableView, patch) : null;
     if (!next) {
+      // Ahead of the round held (one missed, or a load in flight): keep it for the load to chain on.
+      if (!this.rawRound || patch.from > (this.rawRound.seq ?? 0)) this.early = [...this.early, patch].slice(-EARLY_KEPT);
       if (this.rawRound) this.emit({ type: "clock" });
       return;
     }
+    this.patchesApplied++;
     this.rawRound = next as unknown as OracleRound;
     this.lastRound = this.deskew(this.rawRound);
     const base = this.myBase;

@@ -3,6 +3,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { applyView, compareScores, diffView, EVENTS_KEPT, type PatchableView } from "./live-patch";
+import { settleLoad } from "./api/client";
 import type { LiveScoreView, MatchEventView } from "./types";
 
 const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -66,3 +67,75 @@ describe("live round patches", () => {
     );
   });
 });
+
+// The client's round state machine (client.ts loadRound / onRoundPatch): patches arrive in order and some
+// are lost; loads start, are served at some later server state, and land late. The round held is always one
+// the server published, and never goes back once a later one is on screen.
+describe("held round under loads and patches", () => {
+  type Ev = { k: "advance"; lose: boolean } | { k: "start" } | { k: "serve" } | { k: "land" };
+  const ev = fc.oneof(
+    { weight: 4, arbitrary: fc.boolean().map((lose) => ({ k: "advance", lose }) as Ev) },
+    { weight: 2, arbitrary: fc.constant({ k: "start" } as Ev) },
+    { weight: 2, arbitrary: fc.constant({ k: "serve" } as Ev) },
+    { weight: 2, arbitrary: fc.constant({ k: "land" } as Ev) }
+  );
+  it("holds a published round, never going back", () => {
+    fc.assert(
+      fc.property(chain(30), fc.array(ev, { minLength: 1, maxLength: 80 }), (raw, evs) => {
+        // What the oracle publishes: only views that changed, numbered 1, 2, 3...
+        const pub: PatchableView[] = [raw[0]!];
+        for (const v of raw.slice(1)) {
+          const last = pub[pub.length - 1]!;
+          const n = { ...v, seq: last.seq + 1 };
+          if (diffView(last, n)) pub.push(n);
+        }
+        let at = 0; // server's current view
+        let held: PatchableView | null = null;
+        let early: Parameters<typeof settleLoad>[3] = [];
+        let applied = 0;
+        const loads: { applied0: number; body: PatchableView | null }[] = [{ applied0: 0, body: null }];
+        let seen = 0;
+        for (const e of evs) {
+          if (e.k === "advance" && at + 1 < pub.length) {
+            const patch = diffView(pub[at]!, pub[at + 1]!)!;
+            at++;
+            if (e.lose) continue;
+            const next: PatchableView | null = held ? applyView(held, patch) : null;
+            if (!next) {
+              if (!held || patch.from > held.seq) early = [...early, patch].slice(-16);
+              if (held) loads.push({ applied0: applied, body: null }); // "clock" → refetch
+              continue;
+            }
+            applied++;
+            held = next;
+          } else if (e.k === "start") loads.push({ applied0: applied, body: null });
+          else if (e.k === "serve") {
+            const l = loads.find((x) => x.body === null);
+            if (l) l.body = structuredClone(pub[at]!);
+          } else if (e.k === "land") {
+            const i = loads.findIndex((x) => x.body !== null);
+            if (i < 0) continue;
+            const [l] = loads.splice(i, 1);
+            const next: PatchableView = settleLoad(held as never, l!.body as never, applied !== l!.applied0, early as never) as unknown as PatchableView;
+            if (next !== held && next.seq > l!.body!.seq) applied++;
+            held = next;
+            early = [];
+          }
+          if (held) {
+            expect(held).toEqual(pub[held.seq - 1]);
+            expect(held.seq).toBeGreaterThanOrEqual(seen);
+            seen = held.seq;
+          }
+        }
+      }),
+      { numRuns: 400 }
+    );
+  });
+
+  it("a restarted oracle (seq from 1 again) is taken, not ignored as old", () => {
+    const old: PatchableView = { seq: 40, scores: [], events: [], phase: "live" };
+    const fresh: PatchableView = { seq: 2, scores: [], events: [], phase: "live" };
+    expect(settleLoad(old as never, fresh as never, false, [])).toEqual(fresh);
+  });
+});
+
