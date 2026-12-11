@@ -183,3 +183,100 @@ pub fn restore(log: &Path, snap: &Path) -> anyhow::Result<Restored> {
     let replayed = apply_records(&mut s, &mut meta, reader)?;
     Ok(Restored { seq: s, meta, from: None, replayed })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+    use score_engine::wal::SegWal;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static CASE: AtomicU64 = AtomicU64::new(0);
+
+    /// What the snapshot on disk is, relative to the log.
+    #[derive(Debug, Clone)]
+    enum Snap {
+        /// Taken at record `k` of this log (`k` past the log's end: a snapshot ahead of a lost tail).
+        Of(u64),
+        /// Taken at `k` on a log that forked from this one at record `at` (≤ k).
+        Forked(u64, u64),
+        /// Taken at `k`, then one byte at `pos` (mod its length) flipped.
+        Corrupt(u64, usize, u8),
+        /// No snapshot file at all.
+        Missing,
+    }
+
+    fn cmd(i: u64, fork: bool) -> Cmd {
+        Cmd::SetPaused { paused: i.is_multiple_of(3) ^ fork }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(96))]
+        /// B13: whatever snapshot a crash or a bad disk leaves, a restart ends at exactly the log's head,
+        /// and starts from the snapshot only if it is intact and its record is this log's record.
+        #[test]
+        fn restore_uses_only_a_snapshot_linked_to_the_log(
+            n in 1u64..40,
+            snap in prop_oneof![
+                (0u64..50).prop_map(Snap::Of),
+                (1u64..50, 1u64..50).prop_map(|(k, at)| Snap::Forked(k, at)),
+                (1u64..50, any::<usize>(), 1u8..=255).prop_map(|(k, p, x)| Snap::Corrupt(k, p, x)),
+                Just(Snap::Missing),
+            ]
+        ) {
+            let dir = std::env::temp_dir().join(format!("score-snap-{}-{}", std::process::id(), CASE.fetch_add(1, Ordering::Relaxed)));
+            let _ = fs::remove_dir_all(&dir);
+            let (log, file) = (dir.join("wal"), dir.join("engine.snap"));
+            // The log: n records. Its true state is `truth`.
+            let mut truth = Sequencer::new();
+            let mut w = SegWal::open(&log, 2_000).unwrap();
+            for i in 1..=n {
+                let (_, r) = truth.submit(i as i64, cmd(i, false), None).unwrap();
+                w.append_batch(&[r]).unwrap();
+            }
+            drop(w);
+            // The snapshot: a sequencer run to k on this log (or a fork of it), saved, maybe damaged.
+            let at = |k: u64, fork_at: u64| {
+                let mut s = Sequencer::new();
+                let mut m = NodeMeta::default();
+                for i in 1..=k {
+                    let (_, r) = s.submit(i as i64, cmd(i, i == fork_at), None).unwrap();
+                    m.see(&r);
+                }
+                (s, m)
+            };
+            let usable = match &snap {
+                Snap::Of(k) => {
+                    let (s, m) = at(*k, 0);
+                    save_engine(&file, &s, &m).unwrap();
+                    *k <= n
+                }
+                Snap::Forked(k, f) => {
+                    let (k, f) = (*k.max(f), *f);
+                    let (s, m) = at(k, f);
+                    save_engine(&file, &s, &m).unwrap();
+                    false
+                }
+                Snap::Corrupt(k, pos, x) => {
+                    let (s, m) = at(*k, 0);
+                    save_engine(&file, &s, &m).unwrap();
+                    let mut b = fs::read(&file).unwrap();
+                    let p = pos % b.len();
+                    b[p] ^= x;
+                    fs::write(&file, b).unwrap();
+                    false
+                }
+                Snap::Missing => false,
+            };
+            let r = restore(&log, &file);
+            let _ = fs::remove_dir_all(&dir);
+            let r = r.map_err(|e| TestCaseError::fail(format!("restore failed: {e:#}")))?;
+            prop_assert_eq!((r.seq.seq, r.seq.head), (truth.seq, truth.head), "restored to the wrong state");
+            prop_assert_eq!(r.from.is_some(), usable, "snapshot use: {:?}", r.from);
+            if let (Snap::Of(k), true) = (&snap, usable) {
+                prop_assert_eq!(r.from, Some(*k));
+                prop_assert_eq!(r.replayed as u64, n - k);
+            }
+        }
+    }
+}

@@ -77,10 +77,7 @@ async fn main() -> Result<()> {
     archiver::restore_if_empty(&archive, &paths, &wal).await.context("restoring from the archive")?;
     let t0 = std::time::Instant::now();
     let (core, rec) = core::Core::start(&paths, &wal)?;
-    archiver::check_not_behind(&archive, rec.records as u64).await?;
-    // Holds logged before this restart may still be relayed: withdrawals wait for the archive to
-    // reach at least the restored log, as they do for holds placed from now on.
-    archive.note_lock(rec.records as u64);
+    archiver::resume(&archive, rec.records as u64).await?;
     let how = match rec.snapshot {
         Some(s) => format!(" (from the snapshot at #{s}, then re-applied {} with signatures checked)", rec.replayed),
         None => " (whole log, signatures checked)".into(),

@@ -165,7 +165,7 @@ async fn ingest(core: Core, rpc: Rpc, addrs: Addrs, mut rx: mpsc::UnboundedRecei
         if p.exit && !exit.swap(true, Ordering::Relaxed) {
             eprintln!("watcher: EXIT MODE entered on-chain → the API stops taking orders, permits and relays; batches stop");
         }
-        apply(&core, &mut p, &trigger, &status).await;
+        apply(&core, &mut p, &|| trigger.notify_one(), &status).await;
     }
 }
 
@@ -215,13 +215,36 @@ async fn catch_up(rpc: &Rpc, core: &Core, addrs: &Addrs, p: &mut Pending) -> any
     Ok(fetched)
 }
 
-async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mutex<WatchStatus>>) {
-    let (mut dep, mut pay, mut frc) = core.read(|s| (s.engine.deposits(), s.engine.payouts(), s.engine.forced())).await;
+/// Where `apply` puts what it learned: the node's core, or a test's engine.
+pub(crate) trait Sink {
+    /// (deposits, payouts, forced requests) the engine has applied.
+    async fn counts(&self) -> (u64, u64, u64);
+    async fn submit(&self, cmd: Cmd) -> Result<(u64, Outcome), Error>;
+    /// Whether withdrawal hold `id` is already recorded as requested.
+    async fn requested(&self, id: u64) -> bool;
+}
+
+impl Sink for Core {
+    async fn counts(&self) -> (u64, u64, u64) {
+        self.read(|s| (s.engine.deposits(), s.engine.payouts(), s.engine.forced())).await
+    }
+    async fn submit(&self, cmd: Cmd) -> Result<(u64, Outcome), Error> {
+        Core::submit(self, cmd, None).await
+    }
+    async fn requested(&self, id: u64) -> bool {
+        self.read(move |s| s.engine.lock(id).is_some_and(|l| l.kind == LockKind::Requested)).await
+    }
+}
+
+/// Apply every finalized fact that is next in the program's order; keep the rest for later. `wake`
+/// starts a batch: called only once the engine holds what the batch is for (B9).
+async fn apply<S: Sink>(core: &S, p: &mut Pending, wake: &impl Fn(), status: &Arc<Mutex<WatchStatus>>) {
+    let (mut dep, mut pay, mut frc) = core.counts().await;
     p.deposits.retain(|k, _| *k > dep);
     p.payouts.retain(|k, _| *k > pay);
     p.forced.retain(|k, _| *k > frc);
     while let Some((user, amount)) = p.deposits.remove(&(dep + 1)) {
-        match core.submit(Cmd::Deposit { user: user.to_bytes(), amount, seq: dep + 1 }, None).await {
+        match core.submit(Cmd::Deposit { user: user.to_bytes(), amount, seq: dep + 1 }).await {
             Ok((seq, _)) => {
                 println!("watcher: deposit {} finalized → credited {} USDC to {} (log #{seq})", dep + 1, amount as f64 / 1e6, short(&user.to_string()));
                 dep += 1;
@@ -236,7 +259,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
     // Forced requests before payouts: a forced withdrawal's payout needs its hold.
     let mut forced_any = false;
     while let Some((user, kind, data)) = p.forced.remove(&(frc + 1)) {
-        match core.submit(Cmd::Forced { index: frc + 1, user: user.to_bytes(), kind, data }, None).await {
+        match core.submit(Cmd::Forced { index: frc + 1, user: user.to_bytes(), kind, data }).await {
             Ok((seq, out)) => {
                 let what = match out {
                     Outcome::Locked { amount, .. } => format!("{} USDC on hold", amount as f64 / 1e6),
@@ -254,7 +277,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
         }
     }
     if forced_any {
-        trigger.notify_one();
+        wake();
     }
     while let Some((kind, id, amount)) = p.payouts.remove(&(pay + 1)) {
         let cmd = match kind {
@@ -262,7 +285,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
             program::PAYOUT_TREASURY_KIND => Cmd::WithdrawTreasury { amount, seq: pay + 1 },
             _ => break, // exit-mode payouts: the engine has stopped
         };
-        match core.submit(cmd, None).await {
+        match core.submit(cmd).await {
             Ok((seq, _)) => {
                 println!("watcher: payout {} finalized → {} {} USDC (log #{seq})", pay + 1, if kind == program::PAYOUT_VOUCHER_KIND { format!("withdrawal #{id} paid,") } else { "treasury withdrawal,".into() }, amount as f64 / 1e6);
                 pay += 1;
@@ -275,12 +298,17 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
         }
     }
     for id in std::mem::take(&mut p.requested) {
-        match core.submit(Cmd::WithdrawRequested { id }, None).await {
+        // A request seen again (a backfill re-reads history) is already recorded: logging it twice
+        // would only grow the log and post a batch with nothing new in it.
+        if core.requested(id).await {
+            continue;
+        }
+        match core.submit(Cmd::WithdrawRequested { id }).await {
             // Wake the committer only now that the engine holds the request: a batch posted
             // before this point wouldn't make the request payable.
             Ok(_) => {
                 println!("watcher: large withdrawal #{id} recorded on-chain → batch now");
-                trigger.notify_one()
+                wake()
             }
             Err(Error::UnknownLock) => {}
             Err(e) => status.lock().await.last_error = Some(format!("request {id}: {e:?}")),
@@ -288,7 +316,7 @@ async fn apply(core: &Core, p: &mut Pending, trigger: &Notify, status: &Arc<Mute
     }
     let mut later = Vec::new();
     for index in std::mem::take(&mut p.unpaid) {
-        match core.submit(Cmd::ForcedUnpaid { index }, None).await {
+        match core.submit(Cmd::ForcedUnpaid { index }).await {
             Ok(_) => println!("watcher: forced request {index} answered without payment (finalized) → its hold is back in the user's balance"),
             Err(Error::UnknownLock) => {} // nothing was held
             Err(Error::BadSequence) => later.push(index), // its request isn't applied yet
@@ -349,4 +377,124 @@ async fn release_locks(core: Core, rpc: Rpc, addrs: Addrs, status: Arc<Mutex<Wat
 
 fn short(s: &str) -> String {
     format!("{}…{}", &s[..4], &s[s.len() - 4..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use proptest::prelude::*;
+    use score_engine::wal::Sequencer;
+    use std::cell::RefCell;
+
+    /// The engine behind `apply`, with what it held each time the committer was woken.
+    struct Fake {
+        s: RefCell<Sequencer>,
+        ts: RefCell<i64>,
+        /// At each wake: (forced requests applied, withdrawal requests recorded).
+        wakes: RefCell<Vec<(u64, usize)>>,
+    }
+    impl Fake {
+        fn held(&self) -> (u64, usize) {
+            let s = self.s.borrow();
+            (s.engine.forced(), s.engine.locks().filter(|(_, l)| l.kind == LockKind::Requested).count())
+        }
+    }
+    impl Sink for Fake {
+        async fn counts(&self) -> (u64, u64, u64) {
+            let s = self.s.borrow();
+            (s.engine.deposits(), s.engine.payouts(), s.engine.forced())
+        }
+        async fn submit(&self, cmd: Cmd) -> Result<(u64, Outcome), Error> {
+            *self.ts.borrow_mut() += 1;
+            let ts = *self.ts.borrow();
+            self.s.borrow_mut().submit(ts, cmd, None).map(|(o, r)| (r.seq, o))
+        }
+        async fn requested(&self, id: u64) -> bool {
+            self.s.borrow().engine.lock(id).is_some_and(|l| l.kind == LockKind::Requested)
+        }
+    }
+
+    fn key(n: u8) -> SigningKey {
+        SigningKey::from_bytes(&[n + 1; 32])
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(256))]
+        /// B9: finalized facts arrive out of order, repeated (backfill re-reads history) and in any
+        /// chunks. Each deposit and forced request is applied exactly once, in the program's order; and the
+        /// committer is woken only once the engine holds something new to batch, never before.
+        #[test]
+        fn facts_apply_once_in_order_and_wake_only_after(
+            deposits in proptest::collection::vec((0u8..3, 1u64..1_000), 1..25),
+            forced in proptest::collection::vec((0u8..3, 0u64..2_000), 0..8),
+            permits in 0usize..4,
+            order in proptest::collection::vec((any::<u16>(), any::<bool>(), 0u8..4), 1..80),
+        ) {
+            let users: Vec<[u8; 32]> = (0..3u8).map(|i| key(i).verifying_key().to_bytes()).collect();
+            let fake = Fake { s: RefCell::new(Sequencer::new()), ts: RefCell::new(0), wakes: RefCell::new(vec![]) };
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            // Permit holds the engine placed earlier (each user signs their own LockWithdraw).
+            let mut s = fake.s.borrow_mut();
+            for (i, u) in users.iter().enumerate() {
+                s.submit(1, Cmd::Deposit { user: *u, amount: 10_000_000_000, seq: i as u64 + 1 }, None).unwrap();
+            }
+            for id in 1..=permits as u64 {
+                let k = key(0);
+                let cmd = Cmd::LockWithdraw { user: users[0], nonce: id, amount: 1_000_000, id, expiry: 1_000_000 };
+                let sig = k.sign(&score_engine::auth::order_message(&cmd)).to_bytes();
+                s.submit(2, cmd, Some(sig)).unwrap();
+            }
+            drop(s);
+            let base = users.len() as u64;
+            // Every fact, as the program emitted it.
+            let mut evs: Vec<Event> = vec![];
+            for (i, (u, a)) in deposits.iter().enumerate() {
+                evs.push(Event::Deposited { seq: base + i as u64 + 1, user: Pubkey::new_from_array(users[*u as usize]), amount: *a });
+            }
+            for (i, (u, a)) in forced.iter().enumerate() {
+                let mut data = [0u8; 32];
+                data[..8].copy_from_slice(&a.to_le_bytes());
+                evs.push(Event::Forced { index: i as u64 + 1, user: Pubkey::new_from_array(users[*u as usize]), kind: score_engine::FORCED_WITHDRAW, data });
+            }
+            for id in 1..=permits as u64 + 1 {
+                evs.push(Event::Requested { id }); // the last one has no hold: must not wake
+            }
+            // Deliver: pick events (repeats allowed) in a random order, applying after random chunks,
+            // then replay everything once more as a backfill would.
+            let status = Arc::new(Mutex::new(WatchStatus::default()));
+            let mut p = Pending::default();
+            let wake = || {
+                let h = fake.held();
+                fake.wakes.borrow_mut().push(h);
+            };
+            rt.block_on(async {
+                for (pick, apply_now, _) in &order {
+                    p.add(vec![evs[*pick as usize % evs.len()].clone()]);
+                    if *apply_now {
+                        apply(&fake, &mut p, &wake, &status).await;
+                    }
+                }
+                p.add(evs.clone());
+                apply(&fake, &mut p, &wake, &status).await;
+                p.add(evs.clone());
+                apply(&fake, &mut p, &wake, &status).await;
+            });
+            let s = fake.s.borrow();
+            prop_assert_eq!(s.engine.deposits(), base + deposits.len() as u64, "every deposit once");
+            prop_assert_eq!(s.engine.forced(), forced.len() as u64, "every forced request once");
+            for (i, u) in users.iter().enumerate() {
+                let a = s.engine.account(u);
+                let want: u64 = 10_000_000_000 + deposits.iter().filter(|(x, _)| *x as usize == i).map(|(_, a)| a).sum::<u64>();
+                prop_assert_eq!(a.free + a.locked, want, "user {} credited exactly once", i);
+            }
+            // Each wake saw something the previous one hadn't: a forced request or a request applied.
+            let mut last = (0u64, 0usize);
+            for w in fake.wakes.borrow().iter() {
+                prop_assert!(w.0 > last.0 || w.1 > last.1, "woken with nothing new: {:?} after {:?}", w, last);
+                last = *w;
+            }
+            prop_assert_eq!(last, (forced.len() as u64, permits), "the last wake saw everything");
+        }
+    }
 }

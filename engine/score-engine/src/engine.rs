@@ -197,6 +197,9 @@ impl Engine {
     pub fn locks(&self) -> impl Iterator<Item = (&u64, &Lock)> {
         self.locks.iter()
     }
+    pub fn lock(&self, id: u64) -> Option<&Lock> {
+        self.locks.get(&id)
+    }
     pub fn holdings(&self) -> impl Iterator<Item = (&(UserId, PlayerId), &Holding)> {
         self.holdings.iter()
     }

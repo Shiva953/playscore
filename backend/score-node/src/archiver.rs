@@ -516,6 +516,15 @@ pub async fn check_not_behind(archive: &Archive, local: u64) -> Result<()> {
     Ok(())
 }
 
+/// Start serving from a log that ends at `local`: refuse if the archive is ahead of it, and make
+/// withdrawals wait until the archive holds the whole restored log (B12). Holds logged before the
+/// restart may still be relayed, so they wait for the archive as holds placed from now on do.
+pub async fn resume(archive: &Archive, local: u64) -> Result<()> {
+    check_not_behind(archive, local).await?;
+    archive.note_lock(local);
+    Ok(())
+}
+
 /// `score-node verify-archive`: download the whole archived log, check it is one unbroken run from
 /// #1, and replay it with every signature and hash checked. Prints the last seq and head hash.
 pub async fn verify_archive() -> Result<()> {
@@ -837,6 +846,93 @@ mod tests {
         assert_eq!(firsts(plan(&[c(1, 3), c(4, 9)], 6).unwrap()), vec![(6, 4, 9)]);
         assert!(plan(&[c(1, 3), c(5, 9)], 1).is_err());
         assert!(plan(&[c(1, 3)], 1).unwrap().len() == 1 && plan(&[], 1).unwrap().is_empty());
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(2048))]
+        /// B11: whatever chunks a run of crashes leaves (overlapping re-uploads, partial copies), a restore
+        /// from any record reads every record up to the archive's end exactly once, in order, each from a
+        /// chunk that holds it; and it fails exactly when some record in that range is in no chunk.
+        #[test]
+        fn restore_plan_reads_each_record_once_or_reports_the_gap(
+            spans in proptest::collection::vec((1u64..60, 0u64..12), 0..14), from in 1u64..70
+        ) {
+            let mut chunks: Vec<Chunk> = spans.iter().map(|(a, len)| c(*a, a + len)).collect();
+            chunks.sort();
+            let end = chunks.iter().map(|c| c.1).max().unwrap_or(0);
+            let held = |k: u64| chunks.iter().any(|c| c.0 <= k && k <= c.1);
+            let whole = (from..=end).all(held);
+            match plan(&chunks, from) {
+                Err(_) => proptest::prop_assert!(!whole, "refused a whole archive"),
+                Ok(p) => {
+                    proptest::prop_assert!(whole, "planned across a gap");
+                    let mut next = from;
+                    for (start, ch) in &p {
+                        proptest::prop_assert_eq!(*start, next);
+                        proptest::prop_assert!(ch.0 <= *start && *start <= ch.1);
+                        next = ch.1 + 1;
+                    }
+                    proptest::prop_assert_eq!(next, end.max(from - 1) + 1, "stopped before the end");
+                }
+            }
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    enum G {
+        Lock(u64),
+        Archived(u64),
+        Relay,
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(512))]
+        /// B12: after a restart at `head`, and any holds and archive progress after it, a withdrawal relay
+        /// in strict mode goes ahead only once the archive holds the restored log and every hold logged
+        /// so far; in soft mode it is never held up longer than the soft limit; neither waits past 30 s.
+        #[test]
+        fn relays_wait_for_the_restored_log_and_every_hold(
+            head in 0u64..200, strict in proptest::prelude::any::<bool>(), healthy in proptest::prelude::any::<bool>(),
+            evs in proptest::collection::vec(proptest::prop_oneof![
+                proptest::strategy::Strategy::prop_map(0u64..300, G::Lock), proptest::strategy::Strategy::prop_map(0u64..300, G::Archived), proptest::strategy::Just(G::Relay)
+            ], 1..30)
+        ) {
+            use proptest::prelude::*;
+            let rt = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+            let dir = std::env::temp_dir().join(format!("score-gate-{}-{head}-{strict}", std::process::id()));
+            let soft = Duration::from_millis(2_000);
+            let archive = Archive::new(Some(Store::Dir { root: dir.clone(), prefix: "t/".into() }), if strict { Gate::Strict } else { Gate::Soft(soft) });
+            archive.0.healthy.store(healthy, Ordering::Relaxed);
+            rt.block_on(async {
+                resume(&archive, head).await.map_err(|e| TestCaseError::fail(format!("{e:#}")))?;
+                let (mut needed, mut archived) = (head, 0u64);
+                for e in evs {
+                    match e {
+                        G::Lock(s) => {
+                            archive.note_lock(s);
+                            needed = needed.max(s);
+                        }
+                        G::Archived(s) => {
+                            archived = archived.max(s);
+                            archive.0.archived.send_replace(archived);
+                        }
+                        G::Relay => {
+                            let t0 = tokio::time::Instant::now();
+                            let go = archive.wait_locks().await;
+                            let waited = t0.elapsed();
+                            prop_assert!(waited <= Duration::from_secs(30));
+                            if strict {
+                                prop_assert_eq!(go, archived >= needed, "relay with the archive at {} and holds up to {}", archived, needed);
+                            } else {
+                                prop_assert!(go && waited <= soft);
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            })?;
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// The crash the invariant audit found: a chunk lands but `archive.json` isn't updated. The

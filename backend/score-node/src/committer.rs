@@ -112,7 +112,7 @@ pub fn spawn(core: Core, follower: Follower, rpc: Rpc, addrs: Addrs, operator: A
             }
             let snap = snapshot(&core, &follower).await;
             let idle = snap.cut == last_cut;
-            if idle && snap.requested.is_empty() && snap.forced <= served && last_commit.elapsed() < Duration::from_secs(3600) {
+            if !should_commit(snap.cut, last_cut, !snap.requested.is_empty(), snap.forced > served, last_commit.elapsed()) {
                 continue;
             }
             let t0 = Instant::now();
@@ -144,8 +144,7 @@ pub fn spawn(core: Core, follower: Follower, rpc: Rpc, addrs: Addrs, operator: A
                         // Only skip past it if it directly follows the cut: anything logged in between
                         // (e.g. a payout reported meanwhile) still needs the next batch.
                         match core.submit(Cmd::BatchFinalized { cut: snap.cut }, None).await {
-                            Ok((seq, _)) if seq == snap.cut + 1 => last_cut = seq,
-                            Ok(_) => {}
+                            Ok((seq, _)) => last_cut = covered_after_note(snap.cut, seq),
                             Err(e) => status.lock().await.last_error = Some(format!("BatchFinalized: {e:?}")),
                         }
                         let mut also = String::new();
@@ -194,6 +193,19 @@ pub fn spawn(core: Core, follower: Follower, rpc: Rpc, addrs: Addrs, operator: A
             }
         }
     });
+}
+
+/// Whether to post a batch now. A log that moved since the last batch must be committed; an idle one
+/// only for a waiting request, an unanswered forced request, or the hourly liveness batch.
+fn should_commit(cut: u64, last_cut: u64, requested: bool, forced_waiting: bool, since_last: Duration) -> bool {
+    cut != last_cut || requested || forced_waiting || since_last >= Duration::from_secs(3600)
+}
+
+/// What the last batch covers once its `BatchFinalized` note is logged at `note_seq`. The note itself
+/// needs no batch, so the committer may count it as covered, but only when it directly follows the cut:
+/// anything logged in between (a payout reported meanwhile) still needs the next batch (B8).
+fn covered_after_note(cut: u64, note_seq: u64) -> u64 {
+    if note_seq == cut + 1 { note_seq } else { cut }
 }
 
 /// A request already recorded on-chain (so the batch we're about to post makes it payable).
@@ -365,4 +377,58 @@ async fn settle(rpc: &Rpc, a: &Addrs, operator: &Keypair, ids: &[u64]) -> u64 {
 
 pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Rec {
+        Other,
+        Note,
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1024))]
+        /// B8: over any interleaving of records (some logged between a batch and its note), the committer
+        /// never goes idle while a record other than its own notes is past the last committed cut; and
+        /// once everything real is committed, it does go idle (no batch per note).
+        #[test]
+        fn never_idle_with_uncommitted_records(steps in proptest::collection::vec((0u8..3, 0u8..3), 1..200)) {
+            let mut log: Vec<Rec> = vec![Rec::Other]; // seq n is log[n-1]
+            let mut last_cut = 0u64;
+            let mut committed = 0u64; // highest cut a batch was posted for
+            for (what, between) in steps {
+                match what {
+                    0 => log.push(Rec::Other),
+                    _ => {
+                        let cut = log.len() as u64;
+                        let commit = should_commit(cut, last_cut, false, false, Duration::ZERO);
+                        let real_pending = log[committed as usize..].contains(&Rec::Other);
+                        if !commit {
+                            prop_assert!(!real_pending, "idle at cut {} with records after the committed cut {}", cut, committed);
+                            continue;
+                        }
+                        committed = cut;
+                        // Records logged while the batch was finalizing, then the note.
+                        for _ in 0..between {
+                            log.push(Rec::Other);
+                        }
+                        log.push(Rec::Note);
+                        last_cut = covered_after_note(cut, log.len() as u64);
+                    }
+                }
+            }
+            // Quiet log, everything committed: the next tick is idle (one batch per change, not per note).
+            let cut = log.len() as u64;
+            if should_commit(cut, last_cut, false, false, Duration::ZERO) {
+                log.push(Rec::Note);
+                last_cut = covered_after_note(cut, log.len() as u64);
+            }
+            prop_assert!(!should_commit(log.len() as u64, last_cut, false, false, Duration::ZERO));
+        }
+    }
 }
