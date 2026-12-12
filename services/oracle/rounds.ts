@@ -20,6 +20,8 @@ export interface MatchState {
   /** Incident ids seen so far (their views are in `events`). */
   seen: string[];
   fetchedAt: number;
+  /** The detail lists the kickoff (absent in state saved before 12 Dec: read as yes). */
+  kicked?: boolean;
 }
 
 export interface FeedEvent {
@@ -66,6 +68,17 @@ const LIVE_EVERY = 20_000;
 const FT_EVERY = 10 * 60_000;
 const LINEUP_EVERY = 2 * 60_000;
 const REFRESH_EVERY = 3_000;
+/**
+ * ESPN's scoreboard runs ahead of its match detail: a goal shows on the scoreboard 15–80 s before the
+ * detail lists it. While the detail is behind (fewer goals than the score, or no kickoff in a match
+ * in play), fetch it this often instead of every LIVE_EVERY, for at most CATCHUP_FOR.
+ */
+const CATCHUP_EVERY = 3_000;
+const CATCHUP_FOR = 3 * 60_000;
+const goalsIn = (m: MatchState) => m.seen.filter((id) => id.endsWith(":g") || id.endsWith(":og")).length;
+/** The detail doesn't yet show what the scoreboard does. */
+export const detailBehind = (f: Fixture, m: MatchState) =>
+  (f.state === "live" || f.state === "ht") && (goalsIn(m) < f.score[0] + f.score[1] || m.kicked === false);
 /** A fixture still "in play" this long after kickoff is stale feed data: treat it as over. */
 const STALE_MS = 5 * 3_600_000;
 
@@ -157,6 +170,8 @@ export class RoundMachine {
   private planTry = 0;
   private polling = false;
   private retryAt = new Map<string, number>();
+  /** Fixture → when its detail first fell behind the scoreboard (catch-up stops after CATCHUP_FOR). */
+  private behind = new Map<string, number>();
   constructor(
     readonly rounds: Round[],
     private d: Deps
@@ -314,6 +329,12 @@ export class RoundMachine {
           if (f.state === "pst" || f.state === "off") return false;
           if (!m) return f.state !== "pre" || f.kickoff - now < 60 * 60_000;
           if (m.fixture.sig !== f.sig && f.state !== "pre") return true;
+          if (!detailBehind(f, m)) this.behind.delete(f.id);
+          else {
+            const since = this.behind.get(f.id) ?? now;
+            this.behind.set(f.id, since);
+            if (age >= CATCHUP_EVERY && now - since < CATCHUP_FOR) return true;
+          }
           if (f.state === "live" || f.state === "ht") return age >= LIVE_EVERY;
           if (f.state === "pre") return f.kickoff - now < 60 * 60_000 && age >= LINEUP_EVERY;
           if (r.freezeAt !== null && now >= r.freezeAt && m.fetchedAt < r.freezeAt) return true;
@@ -348,7 +369,7 @@ export class RoundMachine {
     // Feed lines are for players we list (and each match's kickoff and full time); the rest only count as seen.
     const fresh: FeedEvent[] = all.filter((i) => !had.has(i.id) && (i.player || i.code === "kickoff" || i.code === "fulltime")).map((i) => ({ ...i, at: now }));
     const gone = [...had].filter((id) => !next.has(id));
-    r.matches[md.fixture.id] = { fixture: md.fixture, lines: md.lines, squad: md.squad, seen: [...next], fetchedAt: now };
+    r.matches[md.fixture.id] = { fixture: md.fixture, lines: md.lines, squad: md.squad, seen: [...next], fetchedAt: now, kicked: all.some((i) => i.code === "kickoff") };
     const fi = r.fixtures.findIndex((f) => f.id === md.fixture.id);
     if (fi >= 0) {
       const was = r.fixtures[fi]!;

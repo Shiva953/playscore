@@ -263,6 +263,8 @@ export function windowFrom(block: { start: number; end: number }, all: readonly 
 
 // ------------------------------------------------------------------ fetching
 
+/** Events already timed for `feedStats.lagMs` (each counts once, when first seen). */
+const lagSeen = new Set<string>();
 export const feedStats = { requests: 0, failures: 0, rejected: 0, lastOkAt: 0, host: "", lagMs: [] as number[] };
 
 /** GET `path` (below the soccer root): the sticky host first, then the others; 3 rounds with backoff. */
@@ -353,11 +355,22 @@ export function espnSource(opts: { freezeMs: number; lookaheadBlocks?: number })
         feedStats.rejected++;
         throw new Error(`ESPN summary for ${f.id} has no rosters or events`);
       }
-      // How far behind the real event ESPN is: the newest event's wall clock vs now.
-      const last = (j?.keyEvents ?? []).map((k: any) => Date.parse(k?.wallclock ?? "")).filter(Number.isFinite).pop();
-      if (last && f.state === "live") {
-        feedStats.lagMs.push(Date.now() - last);
-        if (feedStats.lagMs.length > 200) feedStats.lagMs.shift();
+      // How far behind the pitch we learn of an event: its wall clock vs when we first see it. (Not
+      // "now vs the newest event", which only grows while nothing happens.)
+      if (f.state === "live" || f.state === "ht") {
+        for (const k of j?.keyEvents ?? []) {
+          const at = Date.parse(k?.wallclock ?? "");
+          const key = `${f.id}:${k?.id ?? at}`;
+          if (!Number.isFinite(at) || lagSeen.has(key)) continue;
+          lagSeen.add(key);
+          if (lagSeen.size > 5_000) lagSeen.delete(lagSeen.values().next().value!);
+          // An event from before we started watching isn't news: skip what is already minutes old.
+          const lag = Date.now() - at;
+          if (lag < 10 * 60_000) {
+            feedStats.lagMs.push(lag);
+            if (feedStats.lagMs.length > 200) feedStats.lagMs.shift();
+          }
+        }
       }
       return parseSummary(j, f);
     },

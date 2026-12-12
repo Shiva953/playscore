@@ -231,7 +231,10 @@ const machine = new RoundMachine(S.rounds, {
     const snap = await node.get<{ players: { player: number }[] } | null>(`/v1/view/rounds/${round}/snapshot`);
     return (snap?.players ?? []).map((x) => byEngine.get(x.player)).filter((x): x is string => !!x);
   },
-  touch: () => store.touch(),
+  touch: () => {
+    store.touch();
+    viewSoon();
+  },
   log,
   warn,
   emit: (m) => broadcast(m),
@@ -660,6 +663,25 @@ const bodyOf = (v: unknown): Body => {
  * the stream (live-patch.ts) instead of refetching it.
  */
 let view: { v: RoundView; body: Body } | null = null;
+/** How often the stream says it's alive (the app gives up on a socket after ~2 beats of silence). */
+const BEAT_MS = 20_000;
+function safeRebuild(): void {
+  try {
+    rebuildView();
+  } catch (e: any) {
+    report("view", e);
+  }
+}
+/** New match data: send it now rather than at the next 1 s rebuild (150 ms groups a batch of fetches). */
+let soon: ReturnType<typeof setTimeout> | null = null;
+function viewSoon(): void {
+  if (soon || !view) return;
+  soon = setTimeout(() => {
+    soon = null;
+    safeRebuild();
+  }, 150);
+}
+
 function rebuildView(): void {
   const next = buildRoundView();
   if (!view) {
@@ -886,13 +908,12 @@ log(`listening on http://127.0.0.1:${PORT} · match data: ${source.name}${FEED =
 await tick();
 setInterval(() => void tick(), 1_000);
 setInterval(() => void machine.poll().catch((e) => report("feed", e)), 1_000);
+setInterval(safeRebuild, 1_000);
+// A beat every 20 s, so the app can tell a quiet stream from a dead one (a socket can die without a
+// close event: a Wi-Fi switch, a laptop lid) and see from `seq` that it missed a patch.
 setInterval(() => {
-  try {
-    rebuildView();
-  } catch (e: any) {
-    report("view", e);
-  }
-}, 1_000);
+  if (sockets.size) broadcast({ type: "beat", round: view?.v.round ?? null, seq: view?.v.seq ?? 0 });
+}, BEAT_MS);
 startFlusher(store);
 const stop = () => {
   store.flush();
