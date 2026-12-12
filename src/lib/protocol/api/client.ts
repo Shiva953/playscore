@@ -229,6 +229,8 @@ interface OraclePlayer {
 type OracleRound = Omit<RoundState, "my"> & { payouts: Record<string, number>; seq?: number };
 
 const EARLY_KEPT = 16;
+/** The oracle beats every 20 s; this much silence means its socket is dead. */
+export const ORACLE_SILENT_MS = 45_000;
 
 /**
  * The round to hold once a load returns. A load can land after patches newer than it: if any patch was
@@ -548,7 +550,9 @@ export class ApiProtocolClient implements ProtocolClient {
     this.connect(
       `${this.oracle.replace(/^http/, "ws")}/v1/stream`,
       (m) => this.onOracleEvent(m),
-      gen
+      gen,
+      0,
+      ORACLE_SILENT_MS
     );
     // Back from a hidden tab: prices and rounds moved on while we weren't listening.
     if (this.stoppedOnce) this.emit({ type: "session" });
@@ -634,11 +638,16 @@ export class ApiProtocolClient implements ProtocolClient {
     for (const s of this.sockets.splice(0)) s.close();
   }
 
+  /**
+   * `silentMs`: a stream that beats (the oracle's, every 20 s) and has said nothing for this long is
+   * dead without having closed (a Wi-Fi switch, a laptop lid): drop it and reconnect.
+   */
   private connect(
     target: string | (() => string),
     onMsg: (m: any) => void,
     gen: number,
-    attempt = 0
+    attempt = 0,
+    silentMs = 0
   ): void {
     if (!this.running || gen !== this.gen || typeof WebSocket === "undefined")
       return;
@@ -646,9 +655,20 @@ export class ApiProtocolClient implements ProtocolClient {
     const ws = new WebSocket(url);
     this.sockets.push(ws);
     let opened = false;
+    let heardAt = Date.now();
+    let dropped = false;
+    const watch = silentMs
+      ? setInterval(() => {
+          if (!opened || dropped || Date.now() - heardAt < silentMs) return;
+          dropped = true;
+          ws.close();
+          lost(); // its close event may take as long as the network does
+        }, Math.min(5_000, silentMs / 3))
+      : null;
     ws.onopen = () => {
       if (gen !== this.gen) return ws.close();
       opened = true;
+      heardAt = Date.now();
       // Back after a drop: anything may have changed while we were away.
       if (attempt > 0) {
         this.emit({ type: "connection", online: true });
@@ -656,7 +676,8 @@ export class ApiProtocolClient implements ProtocolClient {
       }
     };
     ws.onmessage = (m) => {
-      if (gen !== this.gen) return;
+      if (gen !== this.gen || dropped) return;
+      heardAt = Date.now();
       try {
         onMsg(JSON.parse(String(m.data)));
       } catch {
@@ -664,11 +685,16 @@ export class ApiProtocolClient implements ProtocolClient {
       }
     };
     ws.onclose = () => {
+      if (dropped) return; // already reconnecting (see `watch`)
+      lost();
+    };
+    const lost = () => {
+      if (watch) clearInterval(watch);
       this.sockets = this.sockets.filter((s) => s !== ws);
       if (!this.running || gen !== this.gen) return;
       if (this.moving.has(ws)) {
         // Moved to another node: reconnect now, and refetch what may have changed in between.
-        this.connect(target, onMsg, gen, 0);
+        this.connect(target, onMsg, gen, 0, silentMs);
         this.emit({ type: "session" });
         return;
       }
@@ -677,7 +703,7 @@ export class ApiProtocolClient implements ProtocolClient {
       // everything over HTTP, so a notice then is noise, not news.
       if (opened) this.emit({ type: "connection", online: false });
       setTimeout(
-        () => this.connect(target, onMsg, gen, attempt + 1),
+        () => this.connect(target, onMsg, gen, attempt + 1, silentMs),
         Math.min(10_000, 500 * 2 ** Math.min(attempt, 5))
       );
     };
@@ -842,6 +868,10 @@ export class ApiProtocolClient implements ProtocolClient {
       }
       case "clock":
         this.emit({ type: "clock" });
+        return;
+      case "beat":
+        // Patches arrive in order on this socket, so a beat ahead of the round held means one was lost.
+        if (this.rawRound && m.round === this.rawRound.round && m.seq > (this.rawRound.seq ?? 0)) this.emit({ type: "clock" });
         return;
     }
   }

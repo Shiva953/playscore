@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GraceTimer } from "@/lib/auth/grace";
 import { toWs } from "@/lib/solana/solana-client";
-import { ApiProtocolClient } from "./api/client";
+import { ApiProtocolClient, ORACLE_SILENT_MS } from "./api/client";
 import { uniqueIds } from "./api/row-ids";
 import { cashView } from "./cash";
 import { ApiError } from "@/lib/score-api/node";
@@ -178,6 +178,78 @@ describe("B22 · trades never go out on a stale quote", () => {
         if (age >= 10_000) expect(used[0]).toBeGreaterThan(0); // never the stale stored quote
         if (used.length === 2) expect(used[1]).toBe(fresh); // the retry is on a fresh quote
         if (outcomes[0] === "ok") expect(r).toBe("done");
+      }),
+      { numRuns: 300 }
+    );
+  });
+});
+
+describe("B27 · a stream that dies without closing is replaced (found by the live watch, 11 Dec)", () => {
+  /** A dead network: close() is never answered with a close event. */
+  class DeadWs {
+    static all: DeadWs[] = [];
+    onopen: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    onmessage: ((m: { data: string }) => void) | null = null;
+    closed = false;
+    constructor(readonly url: string) {
+      DeadWs.all.push(this);
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const beat = (ws: DeadWs) => ws.onmessage?.({ data: JSON.stringify({ type: "beat", round: null, seq: 0 }) });
+
+  it("silence under 45 s keeps the socket; longer replaces it exactly once, even if its close comes late", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.integer({ min: 1_000, max: 90_000 }), { minLength: 1, maxLength: 12 }), fc.boolean(), async (gaps, lateClose) => {
+        vi.useFakeTimers();
+        DeadWs.all = [];
+        vi.stubGlobal("WebSocket", DeadWs);
+        const c = new ApiProtocolClient({ node: "http://node.test", oracle: "http://oracle.test", burner: false }) as any;
+        c.running = true;
+        c.connect("ws://oracle.test/v1/stream", () => {}, c.gen, 0, ORACLE_SILENT_MS);
+        let ws = DeadWs.all.at(-1)!;
+        ws.onopen?.();
+        for (const gap of gaps) {
+          const before = DeadWs.all.length;
+          await vi.advanceTimersByTimeAsync(gap);
+          // Past the limit, allow the 5 s check and the longest retry wait (10 s) to play out.
+          if (gap >= ORACLE_SILENT_MS) await vi.advanceTimersByTimeAsync(16_000);
+          const added = DeadWs.all.length - before;
+          expect(added).toBe(gap < ORACLE_SILENT_MS ? 0 : 1);
+          if (added) {
+            expect(ws.closed).toBe(true);
+            if (lateClose) {
+              ws.onclose?.(); // the dead socket's close finally arrives: no second reconnect
+              await vi.advanceTimersByTimeAsync(16_000);
+              expect(DeadWs.all.length).toBe(before + 1);
+            }
+            ws = DeadWs.all.at(-1)!;
+            ws.onopen?.();
+          }
+          beat(ws);
+        }
+        c.running = false;
+        vi.clearAllTimers();
+        vi.unstubAllGlobals();
+      }),
+      { numRuns: 150 }
+    );
+  });
+
+  it("a beat ahead of the round held reloads it (a patch was lost); otherwise nothing", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 50 }), fc.integer({ min: 0, max: 60 }), fc.integer({ min: 3000, max: 3002 }), (held, beatSeq, beatRound) => {
+        const c = new ApiProtocolClient({ node: "http://node.test", oracle: "http://oracle.test", burner: false }) as any;
+        let clocks = 0;
+        c.subscribe((e: ProtocolEvent) => {
+          if (e.type === "clock") clocks++;
+        });
+        c.rawRound = { round: 3001, seq: held };
+        c.onOracleEvent({ type: "beat", round: beatRound, seq: beatSeq });
+        expect(clocks).toBe(beatRound === 3001 && beatSeq > held ? 1 : 0);
       }),
       { numRuns: 300 }
     );
