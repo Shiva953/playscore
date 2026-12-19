@@ -22,7 +22,6 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://playscore.fun"),
   title: { default: "score · own the players", template: "%s · score" },
   description: "Own the players. Earn when they perform. A football player trading protocol on Solana (devnet demo).",
-  icons: { icon: "/icon.svg" },
 };
 
 export const viewport: Viewport = {
