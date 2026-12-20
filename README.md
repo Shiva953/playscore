@@ -2,45 +2,60 @@
   <a href="https://playscore.fun"><img src=".github/assets/banner.jpg" alt="score: buy footballers early, get paid when they top the board" width="100%"></a>
 </p>
 
+<h1 align="center">playscore</h1>
+
+<p align="center"><strong>A market for real footballers, on Solana.</strong></p>
+
 <p align="center">
-  <b>A market for real footballers, on Solana.</b><br>
   Buy players early, hold them through matchday, and share a USDC pot when they top the board.
 </p>
 
 <p align="center">
-  <a href="https://playscore.fun">App</a> ·
-  <a href="docs/OVERVIEW.md">How it works</a> ·
-  <a href="docs/BACKEND.md">Architecture</a> ·
-  <a href="docs/DEVELOPMENT.md">Development</a>
+  <a href="https://playscore.fun"><strong>Open the app</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#quick-start"><strong>Run it locally</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/OVERVIEW.md"><strong>How it works</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/BACKEND.md"><strong>Read the architecture</strong></a>
 </p>
+
+<p align="center">
+  <img src=".github/assets/icons/launch.svg" alt="Launch" width="54" height="54">
+  &nbsp;
+  <img src=".github/assets/icons/trade.svg" alt="Trade" width="54" height="54">
+  &nbsp;
+  <img src=".github/assets/icons/matchday.svg" alt="Matchday" width="54" height="54">
+  &nbsp;
+  <img src=".github/assets/icons/payday.svg" alt="Payday" width="54" height="54">
+</p>
+
+<p align="center"><sub>launch · trade · matchday · payday</sub></p>
 
 <p align="center">
   <a href="https://github.com/Shiva953/playscore/actions/workflows/tests.yml"><img src="https://github.com/Shiva953/playscore/actions/workflows/tests.yml/badge.svg" alt="Test status"></a>
 </p>
 
+---
+
+score turns footballers into tokens you can trade. Trades fill on our engine in about 31 µs and cost no gas, while users' USDC stays in a Solana program that checks our books every 10–30 seconds.
+
+It runs on **devnet with test USDC**. Sign in at [playscore.fun](https://playscore.fun) and you get 1,000 to try it with.
+
+![The score trading screen: player list, price chart, order book and order form](.github/assets/screens/trade.webp)
+
+<details>
+<summary>See launches and a live matchday</summary>
+
+![The launch screen: a player on the bonding curve, with the amount left to raise](.github/assets/screens/launch.webp)
+
+![The matchday screen: the round pool, a match timeline and a live event feed](.github/assets/screens/matchday.webp)
+
+</details>
+
 ## Why score
 
-- **Fast:** the engine fills an order in about 31 µs, and trades cost no gas.
-- **Money stays on Solana:** users' USDC sits in an account only the score program can move.
-- **Checked on-chain:** every 10–30 seconds the program checks that it still holds enough USDC to cover what users are owed.
-- **A way out:** if our servers stop for good, users can claim their USDC, plus a share of the pool for each player they hold, straight from the program.
-
-## Quickstart
-
-You need [bun](https://bun.sh) 1.2+ and Node 20.9+. No wallet or keys: without backend URLs, the app runs on simulated funds in your browser.
-
-```bash
-git clone https://github.com/Shiva953/playscore.git
-cd playscore
-bun install
-bun run dev   # http://localhost:3000
-```
-
-To use the devnet backend or run the tests, see [Development](docs/DEVELOPMENT.md).
-
-## How it works
-
-**A player's life.** Each footballer launches on a bonding curve, then trades in a permanent pool.
+Fans often spot a player before everyone else does, but have no way to back that call. On score, buying early is cheaper, and holding a player who performs pays.
 
 ```mermaid
 flowchart LR
@@ -51,7 +66,36 @@ flowchart LR
   E -->|"next matchday"| B
 ```
 
-**The system.** Trading runs on our servers. Money moves only through the Solana program.
+Whoever holds a player at the first kickoff shares that player's winnings. Selling soon after buying costs up to 5% in tax, most of which goes to the pot for holders.
+
+## What works today
+
+| Capability | Status |
+| --- | --- |
+| Launches on a bonding curve | Live on devnet |
+| Trading with a pool, limit orders and liquidity | Live on devnet |
+| Deposits and withdrawals through the Solana program | Live on devnet |
+| Matchdays scored and paid from real match data | Live on devnet |
+| Forced withdrawals and exit mode | Built and tested |
+| On-chain proof of every batch | Not yet |
+| Mainnet | Not yet |
+
+## Quick start
+
+You need [bun](https://bun.sh) 1.2+ and Node 20.9+. No wallet or keys.
+
+```bash
+git clone https://github.com/Shiva953/playscore.git
+cd playscore
+bun install
+bun run dev
+```
+
+Open `http://localhost:3000`. The app runs on simulated funds in your browser until you [connect it to devnet](docs/DEVELOPMENT.md#use-the-devnet-backend).
+
+## How it works
+
+Trading runs on our servers. Money moves only through the Solana program.
 
 ```mermaid
 flowchart TB
@@ -73,7 +117,7 @@ flowchart TB
   U <==>|"deposit, withdraw"| C
 ```
 
-**An order and a withdrawal.** Orders never wait for Solana. Withdrawals are Solana transactions the user signs.
+Orders never wait for Solana. Withdrawals are Solana transactions the user signs.
 
 ```mermaid
 %%{init: {"sequence": {"mirrorActors": false}}}%%
@@ -89,7 +133,14 @@ sequenceDiagram
   P-->>U: USDC, after checking the permit and the limit
 ```
 
-Our operator signs each batch; it isn't proven on-chain yet. [Architecture](docs/BACKEND.md) covers what the program can and can't check.
+## Trust model
+
+- Every order carries the user's signature, which is kept in the log.
+- Only the Solana program can move users' USDC, and instant withdrawals are capped between batches.
+- The program rejects a batch if it doesn't hold enough USDC to cover what users are owed.
+- If our servers stop for good, users can claim their USDC, plus a share of the pool for each player they hold, straight from the program.
+
+The program checks the money, not each trade: our operator signs every batch, and it isn't proven on-chain yet. The devnet program is [`3tP3…cXELo`](https://explorer.solana.com/address/3tP3HKuoPDYKvUuGUYeRXbNQZHQeHU5BabRCwZwcXELo?cluster=devnet).
 
 ## Repository
 
@@ -102,6 +153,8 @@ Our operator signs each batch; it isn't proven on-chain yet. [Architecture](docs
 | [`services/oracle`](services/oracle) | Match data, scoring, rounds | TypeScript, Bun |
 | [`packages/core`](packages/core) | Shared product rules and the in-browser simulation | TypeScript |
 
-## Status
+## Documentation
 
-score runs on **devnet with test USDC** and isn't ready for mainnet. The program is [`3tP3…cXELo`](https://explorer.solana.com/address/3tP3HKuoPDYKvUuGUYeRXbNQZHQeHU5BabRCwZwcXELo?cluster=devnet).
+- [How it works, in plain words](docs/OVERVIEW.md)
+- [Full architecture and the maths](docs/BACKEND.md)
+- [Development and testing](docs/DEVELOPMENT.md)
