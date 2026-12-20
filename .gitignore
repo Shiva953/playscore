@@ -65,6 +65,7 @@ backend/target/
 /docs/*
 !/docs/BACKEND.md
 !/docs/BACKEND_APPROACHES.md
+!/docs/DEVELOPMENT.md
 !/docs/OVERVIEW.md
 .taste-skill/
 /.next-*/
