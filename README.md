@@ -2,7 +2,7 @@
   <a href="https://playscore.fun"><img src=".github/assets/banner.jpg" alt="score: buy footballers early, get paid when they top the board" width="100%"></a>
 </p>
 
-<h1 align="center">playscore</h1>
+<h1 align="center">Playscore</h1>
 
 <p align="center"><strong>A market for real footballers, on Solana.</strong></p>
 
@@ -58,12 +58,13 @@ It runs on **devnet with test USDC**. Sign in at [playscore.fun](https://playsco
 Fans often spot a player before everyone else does, but have no way to back that call. On score, buying early is cheaper, and holding a player who performs pays.
 
 ```mermaid
-flowchart LR
-  A["Launch<br/>on a bonding curve"] -->|"$25,000 raised"| B["Trade<br/>pool + order book"]
-  B -->|"first kickoff"| C["Snapshot<br/>who holds what"]
-  C -->|"full time"| D["Boards<br/>top 5 per position,<br/>top 3 goalkeepers"]
-  D --> E["Payday<br/>USDC, or +10% in tokens"]
-  E -->|"next matchday"| B
+flowchart TB
+  L["Launch<br/>on a bonding curve"] -->|"$25,000 raised"| T["Trade<br/>pool + order book"]
+  T <-->|"every matchday"| M
+  subgraph M["Matchday"]
+    direction LR
+    S["First kickoff<br/>snapshot of holders"] --> B["Full time<br/>top 5 per position,<br/>top 3 goalkeepers"] --> P["Payday<br/>USDC, or<br/>+10% in tokens"]
+  end
 ```
 
 Whoever holds a player at the first kickoff shares that player's winnings. Selling soon after buying costs up to 5% in tax, most of which goes to the pot for holders.
